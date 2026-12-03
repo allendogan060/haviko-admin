@@ -1,0 +1,295 @@
+/*
+ * Haviko App Design for the web.
+ * Same look as the iOS apps: warm Business background (Gastportal: mint),
+ * forest -> action green gradient, white 22px cards, capsule buttons and
+ * SF Rounded headings. Loaded LAST on every Haviko site, so it only
+ * overrides tokens and shared components; layout stays in each site's CSS.
+ * Source of truth: Tools/haviko-web-design/haviko-app.css (copied into every site).
+ */
+
+:root {
+  --hv-forest: #094038;
+  --hv-action: #09735c;
+  --hv-green: #0f6b55;
+  --hv-orange: #eb7d1f;
+  --hv-warm: #f6f1ea;
+  --hv-mint: #eef3f1;
+  --hv-card: #ffffff;
+  --hv-ink: #142320;
+  --hv-muted: #66726e;
+  --hv-line: rgba(9, 64, 56, 0.10);
+  --hv-radius: 22px;
+  --hv-radius-sm: 14px;
+  --hv-shadow: 0 1px 2px rgba(9, 64, 56, 0.04), 0 10px 30px rgba(9, 64, 56, 0.07);
+  --hv-shadow-lift: 0 2px 4px rgba(9, 64, 56, 0.05), 0 18px 44px rgba(9, 64, 56, 0.12);
+  --hv-gradient: linear-gradient(135deg, var(--hv-action) 0%, var(--hv-forest) 100%);
+  --hv-rounded: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --hv-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --hv-page: var(--hv-warm);
+
+  /* Map every site's own tokens onto the app palette. */
+  --forest: var(--hv-forest);
+  --forest-deep: var(--hv-forest);
+  --action: var(--hv-action);
+  --action-soft: #e3f0eb;
+  --orange: var(--hv-orange);
+  --ink: var(--hv-ink);
+  --muted: var(--hv-muted);
+  --line: #e4e0d8;
+  --surface: var(--hv-card);
+  --surface-muted: #f3efe8;
+  --background: var(--hv-page);
+  --page: var(--hv-page);
+  --bg: var(--hv-page);
+  --soft: #f3efe8;
+  --card: var(--hv-card);
+  --border: #e4e0d8;
+  --radius: 18px;
+  --shadow: var(--hv-shadow);
+  --sidebar-bg: var(--hv-forest);
+  --sidebar-bg-alt: rgba(255, 255, 255, 0.12);
+}
+
+/* Guest-facing sites (Gastportal, Reservierung) use the Gastportal mint. */
+:root[data-haviko="guest"] {
+  --hv-page: var(--hv-mint);
+  --line: #dbe6e1;
+  --border: #dbe6e1;
+  --surface-muted: #f4f8f6;
+  --soft: #f4f8f6;
+}
+
+html, body {
+  background: var(--hv-page) !important;
+  color: var(--hv-ink);
+  font-family: var(--hv-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3,
+.servora-wordmark, .brand, .sidebar-brand strong, .gate-brand,
+.footer-brand, .metric strong, .landing-feature-mark, .landing-flow-step-number,
+.step-number, .summary h1, .workspace-header h1, .page-tools h2, .section-header h2,
+.section-header h3, .dashboard-hero h2 {
+  font-family: var(--hv-rounded);
+  letter-spacing: -0.02em;
+}
+h1 { font-weight: 850; }
+h2, h3 { font-weight: 800; }
+
+::selection { background: rgba(9, 115, 92, 0.18); }
+
+:focus-visible {
+  outline: 3px solid rgba(9, 115, 92, 0.35) !important;
+  outline-offset: 2px;
+}
+
+/* ---------- Buttons: capsules like the apps ---------- */
+.primary, .secondary, .quiet, .danger,
+button.primary, a.primary, .primary-link, .secondary-link,
+.landing-register, .landing-login, .text-button, .filter-button {
+  border-radius: 999px !important;
+  font-weight: 750;
+  transition: transform 0.12s ease, box-shadow 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+.primary, button.primary, a.primary, .primary-link, .landing-register {
+  border: 0 !important;
+  background: var(--hv-action) !important;
+  color: #fff !important;
+  box-shadow: 0 6px 16px rgba(9, 115, 92, 0.22);
+}
+.primary:hover:not(:disabled), .primary-link:hover, .landing-register:hover {
+  background: #086450 !important;
+  box-shadow: 0 8px 22px rgba(9, 115, 92, 0.30);
+}
+.primary:active:not(:disabled), .secondary:active:not(:disabled), .primary-link:active { transform: scale(0.98); }
+.primary:disabled, button.primary[disabled] { opacity: 0.5; box-shadow: none; }
+.secondary, .secondary-link, .text-button {
+  border: 0 !important;
+  background: rgba(9, 115, 92, 0.09) !important;
+  color: var(--hv-action) !important;
+}
+.secondary:hover:not(:disabled), .secondary-link:hover, .text-button:hover { background: rgba(9, 115, 92, 0.15) !important; }
+.danger { border: 0 !important; background: #fdecee !important; color: #c0313f !important; }
+.icon-button {
+  border: 0 !important;
+  background: var(--hv-card) !important;
+  box-shadow: var(--hv-shadow);
+  color: var(--hv-forest) !important;
+}
+
+/* ---------- Inputs ---------- */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+select, textarea {
+  border-radius: var(--hv-radius-sm) !important;
+  border: 1px solid transparent !important;
+  background-color: var(--surface-muted) !important;
+  color: var(--hv-ink);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+select:focus, textarea:focus {
+  outline: none !important;
+  background-color: #fff !important;
+  border-color: rgba(9, 115, 92, 0.55) !important;
+  box-shadow: 0 0 0 4px rgba(9, 115, 92, 0.12) !important;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--hv-action); }
+label { color: var(--hv-ink); }
+
+/* ---------- Cards ---------- */
+.card, .section, .metric, .dashboard-hero, .summary-panel, .gate-panel, .landing-feature,
+.landing-app-card, .landing-flow-step, .landing-trust-item, .landing-compat-item,
+.member-card, .product-card, .counter-product-card, .ticket-card, .review-block,
+.list, .summary, .access-card, .side-card, .receipt {
+  border-radius: var(--hv-radius) !important;
+  border-color: transparent !important;
+  box-shadow: var(--hv-shadow);
+}
+.section, .metric, .list, .summary { background: var(--hv-card) !important; }
+.section-header { border-bottom-color: var(--line) !important; }
+.badge, .eyebrow, .gate-badge, .landing-kicker, .pill, .chip, .tag {
+  border-radius: 999px !important;
+}
+
+/* ---------- Brand lockup: app icon + "Haviko" (+ capsule) ---------- */
+.servora-mark, .brand img, .brand-mark, .header-brand-mark, .sidebar-brand img, .auth-brand img, .gate-brand img {
+  border-radius: 24% !important;
+  box-shadow: 0 6px 16px rgba(9, 64, 56, 0.18);
+}
+.hv-capsule {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--hv-green);
+  color: #fff;
+  font-family: var(--hv-rounded);
+  font-size: 0.62em;
+  font-weight: 800;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+.hv-capsule.light { background: #fff; color: var(--hv-forest); }
+
+/* ---------- Development banner / gate ---------- */
+.dev-banner { background: #fff4d6 !important; color: #6b4b00 !important; }
+
+/* ---------- Motion preferences ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 0.001ms !important; }
+}
+
+/* Development gate (haviko.de / Unterseiten) */
+.development-gate { background: var(--hv-gradient) !important; }
+.gate-panel { border: 0 !important; box-shadow: 0 30px 70px rgba(0, 0, 0, 0.25) !important; overflow: hidden; }
+.gate-accent { background: var(--hv-gradient) !important; }
+.gate-badge { background: rgba(235, 125, 31, 0.12) !important; color: #b85c0c !important; }
+
+/* =====================================================================
+   Dashboard / Admin – Business-App-Look
+   ===================================================================== */
+.sidebar {
+  background: linear-gradient(180deg, #0b4a40 0%, var(--hv-forest) 100%) !important;
+  box-shadow: 1px 0 0 rgba(0, 0, 0, 0.05);
+}
+.sidebar-brand { border-bottom-color: rgba(255, 255, 255, 0.10) !important; }
+.sidebar-brand strong { font-size: 19px !important; font-weight: 850 !important; }
+.sidebar-label { color: rgba(255, 255, 255, 0.45) !important; }
+.nav-button { border-radius: 12px !important; color: rgba(255, 255, 255, 0.74) !important; min-height: 40px !important; }
+.nav-button:hover { background: rgba(255, 255, 255, 0.08) !important; color: #fff !important; }
+.nav-button.selected {
+  background: #fff !important;
+  color: var(--hv-forest) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14) !important;
+  font-weight: 750 !important;
+}
+.nav-button.selected .nav-count { color: var(--hv-action) !important; }
+.sidebar-user { border-top-color: rgba(255, 255, 255, 0.10) !important; }
+.workspace-header {
+  border-bottom: 0 !important;
+  background: rgba(246, 241, 234, 0.86) !important;
+  backdrop-filter: saturate(1.4) blur(16px);
+  -webkit-backdrop-filter: saturate(1.4) blur(16px);
+}
+.workspace-header h1 { font-size: 28px !important; font-weight: 850 !important; color: var(--hv-forest); }
+.restaurant-switch { border-left-color: var(--line) !important; }
+.dashboard-hero {
+  border: 0 !important;
+  padding: 22px 24px !important;
+  color: #fff;
+  background: var(--hv-gradient) !important;
+}
+.dashboard-hero h2 { color: #fff; }
+.dashboard-hero p { color: rgba(255, 255, 255, 0.82) !important; }
+.dashboard-hero .badge { background: rgba(255, 255, 255, 0.16) !important; color: #fff !important; }
+.metric { border: 0 !important; }
+.metric strong { font-weight: 850; color: var(--hv-forest); }
+.metric-symbol { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; background: rgba(9, 115, 92, 0.1); }
+.dashboard-metric:hover { box-shadow: var(--hv-shadow-lift) !important; }
+.segmented { border-radius: 999px !important; background: rgba(9, 64, 56, 0.07) !important; padding: 3px !important; border: 0 !important; }
+.segmented button { border-radius: 999px !important; border: 0 !important; }
+.segmented button.selected, .segmented .selected { background: #fff !important; color: var(--hv-forest) !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1); }
+.data-table th { color: var(--hv-muted); font-size: 12px; text-transform: none; }
+.data-table tr:hover td { background: rgba(9, 115, 92, 0.03); }
+.toast { border-radius: 999px !important; background: var(--hv-forest) !important; color: #fff !important; box-shadow: var(--hv-shadow-lift) !important; }
+.mobile-navigation {
+  border-top: 0 !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 -6px 24px rgba(9, 64, 56, 0.08);
+}
+.modal-shell { border-radius: 26px !important; border: 0 !important; box-shadow: 0 30px 80px rgba(9, 64, 56, 0.28) !important; }
+dialog::backdrop { background: rgba(9, 30, 26, 0.38); backdrop-filter: blur(4px); }
+
+/* Login / Registrierung */
+.gate-brand { color: var(--hv-forest) !important; font-weight: 850 !important; }
+section.auth-brand { background: var(--hv-gradient) !important; color: #fff; }
+section.auth-brand .eyebrow { color: rgba(255, 255, 255, 0.75) !important; }
+.brand-lockup { font-family: var(--hv-rounded); font-weight: 850 !important; letter-spacing: -0.02em; }
+.auth-points li::marker { color: var(--hv-action); }
+
+/* =====================================================================
+   Support / Status
+   ===================================================================== */
+header.topbar { background: var(--hv-gradient) !important; }
+header.topbar a.brand { font-family: var(--hv-rounded); font-size: 19px !important; font-weight: 850 !important; }
+.summary-dot, .row-dot { box-shadow: 0 0 0 4px rgba(9, 115, 92, 0.12); }
+
+/* =====================================================================
+   Anmelde-Screens (Gastportal, Login, Dashboard)
+   ===================================================================== */
+section.auth-brand { position: relative; overflow: hidden; }
+section.auth-brand::after {
+  content: ""; position: absolute; right: -70px; bottom: -90px; width: 320px; aspect-ratio: 448 / 743;
+  background: url("/assets/haviko-chair.png") center / contain no-repeat; opacity: 0.07; transform: rotate(-8deg); pointer-events: none;
+}
+section.auth-brand > * { position: relative; z-index: 1; }
+section.auth-brand h1 { font-weight: 850 !important; letter-spacing: -0.03em !important; }
+section.auth-brand .brand-lockup img { border-radius: 24% !important; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2); }
+.auth-points span::before {
+  width: 20px !important; height: 20px !important; content: "✓" !important;
+  display: grid; place-items: center; background: rgba(255, 255, 255, 0.18) !important;
+  color: #fff; font-size: 11px; font-weight: 900;
+}
+.auth-panel {
+  background: var(--hv-card);
+  border-radius: 28px;
+  box-shadow: var(--hv-shadow-lift);
+  margin-top: 40px !important;
+  margin-bottom: 40px !important;
+}
+.auth-heading h2 { font-weight: 850; color: var(--hv-forest); letter-spacing: -0.03em; }
+.auth-steps span { border-radius: 999px !important; }
+.auth-steps span.active { background: var(--hv-action) !important; }
+.divider { color: var(--hv-muted); }
+.field > span { font-weight: 700; color: var(--hv-ink); }
+.form-error:empty { display: none; }
+.form-error { border-radius: var(--hv-radius-sm) !important; }
+@media (max-width: 860px) {
+  .auth-panel { margin: -28px 14px 24px !important; width: auto !important; position: relative; z-index: 2; }
+}
