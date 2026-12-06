@@ -786,12 +786,14 @@ function showTab(tab) {
   $("appeals-view").classList.toggle("hidden", tab !== "appeals");
   $("submissions-view").classList.toggle("hidden", tab !== "submissions");
   $("reports-view").classList.toggle("hidden", tab !== "reports");
+  $("websites-view").classList.toggle("hidden", tab !== "websites");
   document.querySelectorAll(".tab-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.tab === tab);
   });
   if (tab === "appeals") loadAppeals();
   if (tab === "submissions") loadSubmissions();
   if (tab === "reports") loadReports();
+  if (tab === "websites") loadWebsites();
 }
 
 document.querySelectorAll(".tab-button").forEach((button) => {
@@ -996,5 +998,105 @@ function renderReports(reports) {
 }
 
 $("reports-refresh-button").addEventListener("click", () => loadReports());
+
+// --- Websites (Builder, Domains, Feature Flags, Audit-Log) ---
+const webState = { view: "sites", timer: null };
+const WEB_STATUS = { published: "Veröffentlicht", draft: "Entwurf", disabled: "Gesperrt" };
+const KIND_LABEL = { gastro: "Gastronomie", personal: "Persönlich", business: "Business" };
+const FEATURE_LABEL = { website_builder: "Website Builder (Anzahl)", site_subdomain: "Subdomain", menu_component: "Speisekarte", order_components: "Bestell-Bausteine", basic_site_analytics: "Statistik Basis", advanced_site_analytics: "Statistik erweitert", custom_domain: "Eigene Domain", remove_branding: "Ohne HAVIKO-Hinweis", custom_dashboards: "Eigene Dashboards", premium_templates: "Premium-Vorlagen", embed: "HAVIKO Embed", auto_reports: "Automatische Berichte" };
+const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e3) + " KB";
+const fmtDate = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
+
+async function loadWebsites() {
+  $("web-error").classList.add("hidden");
+  const v = webState.view;
+  $("web-search").classList.toggle("hidden", v !== "sites");
+  $("web-status").classList.toggle("hidden", v !== "sites");
+  document.querySelectorAll("#web-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.web === v));
+  try {
+    const ov = await rpc("admin_websites_overview");
+    $("web-overview").innerHTML = [
+      ["Websites", ov.sites, `${ov.published} veröffentlicht · ${ov.disabled} gesperrt`],
+      ["Aufrufe", ov.views_30d, `${ov.views_today} heute · 30 Tage`],
+      ["Domains", ov.domains, `${ov.domains_verified} geprüft · ${ov.domains_ssl_ready} mit SSL-Ziel`],
+      ["Speicher", fmtBytes(ov.media_bytes), `${ov.media_files} Bilder`],
+      ["Nachrichten", ov.messages_30d, "Kontaktformulare · 30 Tage"],
+      ["Workspaces", ov.workspaces.gastro + ov.workspaces.personal + ov.workspaces.business, `${ov.workspaces.gastro} Gastro · ${ov.workspaces.personal} persönlich · ${ov.workspaces.business} Business`]
+    ].map(([t, n, sub]) => `<div class="web-stat"><span>${escapeHTML(t)}</span><b>${escapeHTML(String(n))}</b><small>${escapeHTML(sub)}</small></div>`).join("");
+    if (v === "sites") renderWebSites(await rpc("admin_list_sites", { p_query: $("web-search").value.trim() || null, p_status: $("web-status").value || null }) || []);
+    if (v === "domains") renderWebDomains(await rpc("admin_list_domains") || []);
+    if (v === "flags") renderWebFlags(await rpc("admin_list_plan_features") || []);
+    if (v === "audit") renderWebAudit(await rpc("admin_audit_log", { p_limit: 300 }) || []);
+  } catch (error) {
+    $("web-error").textContent = error.message;
+    $("web-error").classList.remove("hidden");
+  }
+}
+
+function renderWebSites(sites) {
+  $("web-content").innerHTML = sites.length ? `<div class="web-table"><div class="web-row web-head"><span>Website</span><span>Bereich</span><span>Status</span><span>Aufrufe 30 T.</span><span>Nachr. 7 T.</span><span>Aktion</span></div>` + sites.map((s) => `
+    <div class="web-row">
+      <span><b>${escapeHTML(s.name)}</b><br><a href="https://sites.haviko.de/${escapeAttr(s.slug)}" target="_blank" rel="noopener">sites.haviko.de/${escapeHTML(s.slug)}</a>${(s.domains || []).length ? `<br><small class="muted">${escapeHTML(s.domains.join(", "))}</small>` : ""}</span>
+      <span>${escapeHTML(KIND_LABEL[s.workspace_kind] || s.workspace_kind)}<br><small class="muted">${escapeHTML(s.restaurant_name || s.workspace_name || "")}</small></span>
+      <span><span class="badge status-${s.status === "published" ? "approved" : s.status === "disabled" ? "rejected" : "pending"}">${WEB_STATUS[s.status] || s.status}</span>${s.disabled_reason ? `<br><small class="muted">${escapeHTML(s.disabled_reason)}</small>` : ""}</span>
+      <span>${s.views_30d}</span>
+      <span class="${s.messages_7d > 50 ? "web-warn" : ""}">${s.messages_7d}</span>
+      <span>${s.status === "disabled" ? `<button class="secondary small" data-enable="${escapeAttr(s.id)}">Entsperren</button>` : `<button class="danger small" data-disable="${escapeAttr(s.id)}" data-name="${escapeAttr(s.name)}">Sperren</button>`}</span>
+    </div>`).join("") + `</div>` : `<p class="muted">Keine Websites gefunden.</p>`;
+  $("web-content").querySelectorAll("[data-disable]").forEach((b) => b.addEventListener("click", async () => {
+    const reason = prompt(`Website "${b.dataset.name}" sperren. Grund (wird dem Inhaber im Builder angezeigt):`);
+    if (!reason || !reason.trim()) return;
+    try { await rpc("admin_set_site_disabled", { p_site_id: b.dataset.disable, p_disabled: true, p_reason: reason.trim() }); loadWebsites(); } catch (e) { alert(e.message); }
+  }));
+  $("web-content").querySelectorAll("[data-enable]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Website entsperren? Sie wird als Entwurf freigegeben und muss vom Inhaber neu veröffentlicht werden.")) return;
+    try { await rpc("admin_set_site_disabled", { p_site_id: b.dataset.enable, p_disabled: false }); loadWebsites(); } catch (e) { alert(e.message); }
+  }));
+}
+
+function renderWebDomains(domains) {
+  $("web-content").innerHTML = domains.length ? `<div class="web-table"><div class="web-row web-head"><span>Domain</span><span>Website</span><span>Eigentum</span><span>DNS / SSL-Ziel</span><span>Zuletzt geprüft</span><span>Aktion</span></div>` + domains.map((d) => `
+    <div class="web-row">
+      <span><b>${escapeHTML(d.hostname)}</b>${d.is_primary ? ` <small class="muted">Primär</small>` : ""}${d.last_error ? `<br><small class="muted">${escapeHTML(d.last_error)}</small>` : ""}</span>
+      <span>${escapeHTML(d.site_slug)}<br><small class="muted">${WEB_STATUS[d.site_status] || ""}</small></span>
+      <span><span class="badge status-${d.ownership_ok ? "approved" : "pending"}">${d.ownership_ok ? "Bestätigt" : "Offen"}</span></span>
+      <span><span class="badge status-${d.routing_ok ? "approved" : "pending"}">${d.routing_ok ? "Zeigt auf HAVIKO" : "Noch nicht"}</span></span>
+      <span>${fmtDate(d.last_check_at)}</span>
+      <span><button class="danger small" data-rmdomain="${escapeAttr(d.id)}" data-host="${escapeAttr(d.hostname)}">Entfernen</button></span>
+    </div>`).join("") + `</div>` : `<p class="muted">Noch keine eigenen Domains verbunden.</p>`;
+  $("web-content").querySelectorAll("[data-rmdomain]").forEach((b) => b.addEventListener("click", async () => {
+    const reason = prompt(`Domain ${b.dataset.host} entfernen (z. B. Missbrauch, Inhaberwechsel). Grund:`);
+    if (!reason || !reason.trim()) return;
+    try { await rpc("admin_remove_domain", { p_domain_id: b.dataset.rmdomain, p_reason: reason.trim() }); loadWebsites(); } catch (e) { alert(e.message); }
+  }));
+}
+
+function renderWebFlags(rows) {
+  const plans = ["standard", "plus", "pro", "website_free", "website_plus"];
+  const features = [...new Set(rows.map((r) => r.feature))];
+  const get = (p, f) => rows.find((r) => r.plan === p && r.feature === f);
+  $("web-content").innerHTML = `<p class="muted">Änderungen gelten sofort für alle Workspaces des Tarifs und werden im Audit-Log festgehalten. Preise werden hier nicht festgelegt.</p>
+    <div class="web-table flags"><div class="web-row web-head"><span>Funktion</span>${plans.map((p) => `<span>${escapeHTML(p.replace("website_", "Website "))}</span>`).join("")}</div>` +
+    features.map((f) => `<div class="web-row"><span><b>${escapeHTML(FEATURE_LABEL[f] || f)}</b><br><small class="muted">${escapeHTML(f)}</small></span>${plans.map((p) => { const r = get(p, f); return r ? `<span><label class="flag"><input type="checkbox" data-flag="${escapeAttr(p)}|${escapeAttr(f)}" ${r.enabled ? "checked" : ""}>${r.limit !== null || f === "website_builder" ? `<input type="number" min="0" max="10000" class="flag-limit" data-limit="${escapeAttr(p)}|${escapeAttr(f)}" value="${r.limit ?? ""}" placeholder="∞">` : ""}</label></span>` : `<span class="muted">–</span>`; }).join("")}</div>`).join("") + `</div>`;
+  const save = async (p, f) => {
+    const box = $("web-content").querySelector(`[data-flag="${p}|${f}"]`), lim = $("web-content").querySelector(`[data-limit="${p}|${f}"]`);
+    const limit = lim && lim.value !== "" ? Number(lim.value) : null;
+    if (!confirm(`${FEATURE_LABEL[f] || f} für Tarif ${p} ${box.checked ? "aktivieren" : "deaktivieren"}${limit !== null ? ` (Limit ${limit})` : ""}?`)) { loadWebsites(); return; }
+    try { await rpc("admin_set_plan_feature", { p_plan: p, p_feature: f, p_enabled: box.checked, p_limit: limit }); } catch (e) { alert(e.message); loadWebsites(); }
+  };
+  $("web-content").querySelectorAll("[data-flag]").forEach((el) => el.addEventListener("change", () => { const [p, f] = el.dataset.flag.split("|"); save(p, f); }));
+  $("web-content").querySelectorAll("[data-limit]").forEach((el) => el.addEventListener("change", () => { const [p, f] = el.dataset.limit.split("|"); save(p, f); }));
+}
+
+const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website entsperrt", domain_remove: "Domain entfernt", plan_feature_set: "Feature Flag geändert" };
+function renderWebAudit(rows) {
+  $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
+    <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
+}
+
+document.querySelectorAll("#web-seg .seg-btn").forEach((b) => b.addEventListener("click", () => { webState.view = b.dataset.web; loadWebsites(); }));
+$("web-refresh").addEventListener("click", () => loadWebsites());
+$("web-status").addEventListener("change", () => loadWebsites());
+$("web-search").addEventListener("input", () => { clearTimeout(webState.timer); webState.timer = setTimeout(loadWebsites, 300); });
 
 boot();
