@@ -815,6 +815,7 @@ document.querySelectorAll(".tab-button").forEach((button) => {
 // Direkt-Link auf einen Reiter, z. B. admin.haviko.de/#sicherheit aus der Warn-Mail
 function openTabFromHash() {
   if (location.hash === "#sicherheit") showTab("security");
+  if (location.hash === "#systemstatus") { sec.view = "health"; showTab("security"); }
 }
 
 $("appeals-refresh-button").addEventListener("click", () => loadAppeals());
@@ -1778,6 +1779,10 @@ async function loadSecurity({ quiet = false } = {}) {
       const data = await rpc("admin_security_settings");
       if (token !== sec.token) return;
       renderSecSettings(data);
+    } else if (v === "health") {
+      const data = await rpc("admin_system_health", { p_recent: 12 });
+      if (token !== sec.token) return;
+      renderSecHealth(data);
     }
   } catch (error) {
     if (token !== sec.token) return;
@@ -1926,6 +1931,119 @@ function renderSecChart() {
   });
 
   $("sec-chart-table").innerHTML = `<table class="sec-mini"><thead><tr><th scope="col">${hourly ? "Stunde" : "Tag"}</th><th scope="col" class="num">${escapeHTML(title)}</th></tr></thead><tbody>${points.slice().reverse().map((p) => `<tr><th scope="row">${escapeHTML(when(p))}</th><td class="num">${secNum(p[sec.metric])}</td></tr>`).join("")}</tbody></table>`;
+}
+
+/* ---------- Systemstatus (admin_system_health): automatische Prüfungen, nur Super-Admins ---------- */
+const SEC_HEALTH_STATE = { ok: ["Betriebsbereit", "approved"], degraded: ["Gestört", "pending"], down: ["Ausgefallen", "rejected"] };
+const SEC_HEALTH_PUBLIC = { operational: ["Betriebsbereit", "approved"], degraded: ["Gestört", "pending"], outage: ["Ausgefallen", "rejected"] };
+const SEC_HEALTH_RESULT = { ok: "OK", degraded: "Langsam", down: "Fehlgeschlagen" };
+const SEC_HEALTH_KIND = { database: "Datenbank", auth: "Anmeldedienst", storage: "Dateispeicher", function: "Edge Function", web: "Web-Adresse" };
+const SEC_HEALTH_ERROR = {
+  timeout: "Zeitüberschreitung", network: "Keine Verbindung", http_5xx: "Serverfehler (5xx)", http_4xx: "Abgelehnt (4xx)",
+  http_404: "Nicht gefunden (404)", http_other: "Unerwartete Antwort", slow: "Langsame Antwort", no_report: "Keine Rückmeldung",
+  invalid_target: "Prüfziel ungültig", unknown: "Unbekannt"
+};
+const SEC_HEALTH_CAUSE = { no_response: "Aufruf nicht zugestellt", function: "Prüfung nicht erreichbar", database: "Datenbank-Schnittstelle nicht erreichbar", unclear: "Ursache unklar" };
+const secAvail = (v) => (v == null ? "–" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 2 })} %`);
+const secMs = (v) => (v == null ? "–" : `${secNum(Math.round(Number(v)))} ms`);
+const secHealthBadge = (map, key) => { const [label, cls] = map[key] || ["Ohne Daten", "none"]; return `<span class="badge status-${cls}">${escapeHTML(label)}</span>`; };
+function secAgo(d) {
+  if (!d) return "noch nie";
+  const min = Math.round((Date.now() - new Date(d)) / 60000);
+  if (min < 1) return "gerade eben";
+  if (min < 60) return `vor ${min} Min.`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `vor ${h} Std.` : `am ${secWhen(d)}`;
+}
+
+function secHealthCheckText(c) {
+  return [secWhen(c.at), SEC_HEALTH_RESULT[c.result] || c.result, c.error ? SEC_HEALTH_ERROR[c.error] || c.error : "",
+    secMs(c.ms), c.http ? `HTTP ${c.http}` : ""].filter(Boolean).join(" · ");
+}
+
+function secHealthTarget(t, critical) {
+  const recent = Array.isArray(t.recent) ? t.recent : [];
+  const st = t.stats_24h || {};
+  const ticks = recent.slice().reverse().map((c) => `<i class="hl-tick ${escapeAttr(c.result)}" title="${escapeAttr(secHealthCheckText(c))}"></i>`).join("");
+  const bad = recent.find((c) => c.result !== "ok");
+  const last = recent[0];
+  const okCount = recent.filter((c) => c.result === "ok").length;
+  const rows = recent.map((c) => `<tr><th scope="row">${escapeHTML(secWhen(c.at))}</th><td>${escapeHTML(SEC_HEALTH_RESULT[c.result] || c.result)}</td>
+    <td>${escapeHTML(c.error ? SEC_HEALTH_ERROR[c.error] || c.error : "–")}</td><td class="num">${escapeHTML(secMs(c.ms))}</td><td class="num">${c.http ? escapeHTML(String(c.http)) : "–"}</td></tr>`).join("");
+  return `<div class="hl-target">
+    <div class="hl-t-name"><b>${escapeHTML(t.label)}</b>${critical === false ? `<span class="hl-crit">nicht kritisch</span>` : ""}
+      <small>${escapeHTML(SEC_HEALTH_KIND[t.kind] || t.kind)}${t.ref ? ` · <code>${escapeHTML(t.ref)}</code>` : ""}${t.active === false ? " · pausiert" : ""}</small></div>
+    ${secHealthBadge(SEC_HEALTH_STATE, t.state)}
+    <span class="hl-ms">24 h: Ø ${escapeHTML(secMs(st.avg_ms))} · p95 ${escapeHTML(secMs(st.p95_ms))}${Number(st.checks) ? ` · ${secNum(st.down)} von ${secNum(st.checks)} fehlgeschlagen` : ""}</span>
+    <span class="hl-ticks" role="img" aria-label="${escapeAttr(`Letzte ${recent.length} Prüfungen: ${okCount} ohne Befund`)}">${ticks}</span>
+    <p class="hl-last">${last ? `Zuletzt ${escapeHTML(secAgo(last.at))}: ${escapeHTML(secHealthCheckText(last))}` : "Noch nicht geprüft."}${bad && bad !== last ? ` · Letzter Befund: <b>${escapeHTML(SEC_HEALTH_ERROR[bad.error] || SEC_HEALTH_RESULT[bad.result] || bad.result)}</b> (${escapeHTML(secWhen(bad.at))})` : ""}</p>
+    ${recent.length ? `<details class="hl-more"><summary>Letzte ${recent.length} Prüfungen</summary><table class="sec-mini"><thead><tr><th scope="col">Zeit</th><th scope="col">Ergebnis</th><th scope="col">Fehlerart</th><th scope="col" class="num">Antwortzeit</th><th scope="col" class="num">HTTP</th></tr></thead><tbody>${rows}</tbody></table></details>` : ""}
+  </div>`;
+}
+
+function renderSecHealth(data) {
+  const d = data || {};
+  const comps = Array.isArray(d.components) ? d.components : [];
+  const targets = Array.isArray(d.targets) ? d.targets : [];
+  const byId = Object.fromEntries(targets.map((t) => [t.id, t]));
+  const notes = Array.isArray(d.notifications) ? d.notifications : [];
+  const outage = comps.filter((c) => c.status === "outage"), degraded = comps.filter((c) => c.status === "degraded");
+  const runs = d.runs_24h || {}, expired = d.expired_24h || {};
+  const lastDone = d.last_done_at ? new Date(d.last_done_at) : null;
+  const stale = !lastDone || Date.now() - lastDone > 15 * 60000;
+  const alerts = [];
+  if (d.check_active === false) alerts.push(["critical", "Die automatische Prüfung ist zurzeit nicht aktiv.", "Der Zeitplan system-health-check ist ausgeschaltet oder fehlt. Die Statusseite zeigt dann keine neuen Werte."]);
+  else if (stale) alerts.push(["warn", lastDone ? `Seit ${secAgo(lastDone)} keine abgeschlossene Prüfung.` : "Es gibt noch keine abgeschlossene Prüfung.", "Normal ist eine Prüfung alle 5 Minuten. Die Ursache steht unten bei den Prüfläufen."]);
+  if (outage.length) alerts.push(["critical", `Ausgefallen: ${outage.map((c) => c.label).join(", ")}`, "Die Statusseite und die Apps zeigen den Ausfall an."]);
+  const expiredText = Object.entries(expired).map(([k, n]) => `${secNum(n)} × ${SEC_HEALTH_CAUSE[k] || k}`).join(", ");
+  const cards = [
+    ["shield", "Gesamtzustand", outage.length ? `${outage.length} ausgefallen` : degraded.length ? `${degraded.length} gestört` : "In Ordnung", `${secNum(comps.length)} Bereiche, ${secNum(targets.length)} Prüfpunkte`],
+    ["check", "Letzte Prüfung", lastDone ? secAgo(lastDone) : "–", lastDone ? `${fmtDate(lastDone)} · alle 5 Minuten` : "alle 5 Minuten"],
+    ["database", "Prüfläufe 24 h", `${secNum(runs.done)} von ${secNum(runs.total)}`, Number(runs.expired) ? `ohne Rückmeldung: ${expiredText}` : "alle mit Rückmeldung"]
+  ];
+  const compRows = comps.map((c) => {
+    const a = c.availability || {};
+    const auto = c.auto_status ? SEC_HEALTH_STATE[c.auto_status]?.[0] : null;
+    const manual = c.manual_ok === false || (c.note || "").trim();
+    const sub = [manual ? `Manuelle Meldung${(c.note || "").trim() ? `: ${c.note.trim()}` : ": gestört"}` : "",
+      auto && c.status !== (c.auto_status === "down" ? "outage" : c.auto_status === "degraded" ? "degraded" : "operational") ? `Automatisch: ${auto}` : "",
+      c.auto_since && c.auto_status && c.auto_status !== "ok" ? `seit ${secWhen(c.auto_since)}` : ""].filter(Boolean).join(" · ");
+    const ts = (c.targets || []).map((x) => ({ t: byId[x.id], critical: x.critical })).filter((x) => x.t);
+    return `<details class="hl-comp"><summary>
+      <span class="hl-c-name"><b>${escapeHTML(c.label)}</b>${sub ? `<small class="hl-note">${escapeHTML(sub)}</small>` : ""}
+        <small class="hl-avail-m">Heute ${escapeHTML(secAvail(a.d1))} · 90 Tage ${escapeHTML(secAvail(a.d90))}</small></span>
+      ${secHealthBadge(SEC_HEALTH_PUBLIC, c.status)}
+      <span class="num">${escapeHTML(secAvail(a.d1))}</span><span class="num">${escapeHTML(secAvail(a.d7))}</span><span class="num">${escapeHTML(secAvail(a.d30))}</span><span class="num">${escapeHTML(secAvail(a.d90))}</span>
+      <span class="hl-chev">${secIcon("arrow", 14)}</span></summary>
+      <div class="hl-body">${ts.length ? ts.map((x) => secHealthTarget(x.t, x.critical)).join("") : `<p class="muted sec-empty">Kein Prüfpunkt zugeordnet, nur manuelle Meldung.</p>`}</div>
+    </details>`;
+  }).join("");
+  const noteRows = notes.map((n) => {
+    const [label, cls] = SEC_NOTE_STATUS[n.status] || [n.status, "none"];
+    const list = (Array.isArray(n.components) ? n.components : []).map((x) => x.label).join(", ");
+    return `<tr><th scope="row">${escapeHTML(secWhen(n.sent_at || n.created_at))}</th><td>${escapeHTML(list || "–")}</td>
+      <td><span class="badge status-${cls}">${escapeHTML(label)}</span>${n.status === "sent" ? ` <small class="muted">an ${secNum(n.recipients)} ${Number(n.recipients) === 1 ? "Adresse" : "Adressen"}</small>` : ""}</td></tr>`;
+  }).join("");
+
+  $("sec-content").innerHTML = `
+    ${alerts.map(([lv, t, x]) => `<div class="sec-alert sec-alert--${lv} hl-alert" role="status"><span class="sec-alert-ic">${secIcon("alert", 18)}</span><div class="sec-alert-t"><b>${escapeHTML(t)}</b><span>${escapeHTML(x)}</span></div></div>`).join("")}
+    <div class="web-overview sec-kpis">${cards.map(([ic, t, n, sub]) => `<div class="web-stat"><span>${secIcon(ic, 14)} ${escapeHTML(t)}</span><b>${escapeHTML(n)}</b><small>${escapeHTML(sub)}</small></div>`).join("")}</div>
+    <section class="sec-card">
+      <div class="sec-card-head"><h3>Bereiche der Statusseite</h3><a class="secondary small hl-link" href="https://status.haviko.de/" target="_blank" rel="noopener">Statusseite öffnen</a></div>
+      <p class="muted sec-note hl-intro">Verfügbarkeit je Bereich (Anteil der Prüfungen ohne Ausfall). Aufklappen zeigt die Prüfpunkte mit den letzten Prüfungen, Antwortzeit und Fehlerart.</p>
+      <div class="hl-head" aria-hidden="true"><span>Bereich</span><span>Zustand</span><span class="num">Heute</span><span class="num">7 T.</span><span class="num">30 T.</span><span class="num">90 T.</span><span></span></div>
+      <div class="hl-list">${compRows || `<p class="muted sec-empty">Noch keine Bereiche.</p>`}</div>
+    </section>
+    <section class="sec-card">
+      <h3>Alle Prüfpunkte</h3>
+      <div class="hl-body hl-body--flat">${targets.map((t) => secHealthTarget(t)).join("") || `<p class="muted sec-empty">Noch keine Prüfpunkte.</p>`}</div>
+    </section>
+    <section class="sec-card">
+      <h3 class="sec-h-ic">${secIcon("mail", 16)} E-Mails bei Ausfall</h3>
+      ${notes.length ? `<table class="sec-mini"><thead><tr><th scope="col">Zeit</th><th scope="col">Bereiche</th><th scope="col">Status</th></tr></thead><tbody>${noteRows}</tbody></table>`
+        : `<p class="muted sec-empty">Bisher war keine E-Mail nötig.</p>`}
+    </section>
+    <p class="sec-foot">So wird geprüft: alle 5 Minuten Datenbank, Anmeldedienst, Dateispeicher, zentrale Edge Functions (nur Vorabfrage, löst nichts aus) und die Web-Adressen (nur Statuscode). Ein Bereich gilt nach 2 Fehlschlägen oder langsamen Antworten in Folge als gestört, nach 3 Fehlschlägen als ausgefallen und nach 2 Erfolgen wieder als betriebsbereit. Bei Ausfall geht eine E-Mail an die Super-Admins (höchstens eine je Bereich in 24 Stunden, Schalter unter Schwellen). Manuelle Meldungen bleiben unberührt. Der Verlauf wird nach 90 Tagen gelöscht. Stand ${escapeHTML(fmtDate(d.generated_at))}.</p>`;
 }
 
 /* ---------- Ereignisse ---------- */
@@ -2087,9 +2205,11 @@ function renderSecSettings(data) {
   const recipients = Number(sec.settings.recipients || 0);
   const noteRows = notes.map((n) => {
     const [label, cls] = SEC_NOTE_STATUS[n.status] || [n.status, "none"];
-    const value = n.kind === "storage" ? secPct(n.value, 1) : `ca. ${secNum(n.value)}`;
+    const value = n.kind === "storage" ? secPct(n.value, 1)
+      : n.kind === "outage" ? `${secNum(n.value)} ${Number(n.value) === 1 ? "Bereich" : "Bereiche"}` : `ca. ${secNum(n.value)}`;
     const detail = n.status === "sent" ? `an ${secNum(n.recipients)} ${Number(n.recipients) === 1 ? "Adresse" : "Adressen"}` : "";
-    return `<tr><th scope="row">${escapeHTML(secWhen(n.sent_at || n.created_at))}</th><td>${escapeHTML(n.kind === "storage" ? "Dateispeicher" : "Prüf-KI-Aufrufe")}</td>
+    const kind = n.kind === "storage" ? "Dateispeicher" : n.kind === "outage" ? "Ausfall (Systemstatus)" : "Prüf-KI-Aufrufe";
+    return `<tr><th scope="row">${escapeHTML(secWhen(n.sent_at || n.created_at))}</th><td>${escapeHTML(kind)}</td>
       <td class="num">${escapeHTML(value)}</td><td><span class="badge status-${cls}">${escapeHTML(label)}</span>${detail ? ` <small class="muted">${escapeHTML(detail)}</small>` : ""}</td></tr>`;
   }).join("");
 
@@ -2119,7 +2239,7 @@ function renderSecSettings(data) {
             <input type="checkbox" id="thr-notify" role="switch"${sec.settings.notify_email ? " checked" : ""}>
             <span class="sec-switch-ui" aria-hidden="true"></span>
             <span class="sec-switch-t"><b>E-Mail an Super-Admins bei Warnung</b>
-              <small>${recipients ? `Geht an ${secNum(recipients)} hinterlegte ${recipients === 1 ? "Adresse" : "Adressen"}.` : "Es ist keine Super-Admin-Adresse hinterlegt."} Geprüft wird alle 15 Minuten, zu jeder Warnung kommt höchstens eine E-Mail in 24 Stunden. Hinweise (gelb) lösen keine E-Mail aus.</small></span>
+              <small>${recipients ? `Geht an ${secNum(recipients)} hinterlegte ${recipients === 1 ? "Adresse" : "Adressen"}.` : "Es ist keine Super-Admin-Adresse hinterlegt."} Geprüft wird alle 15 Minuten, zu jeder Warnung kommt höchstens eine E-Mail in 24 Stunden. Hinweise (gelb) lösen keine E-Mail aus. Fällt im Systemstatus ein Bereich aus, kommt ebenfalls eine E-Mail (höchstens eine je Bereich in 24 Stunden).</small></span>
           </label>
           ${sec.settings.check_active === false ? `<p class="sec-thr-off">${secIcon("alert", 14)} Die automatische Prüfung ist zurzeit nicht aktiv.</p>` : ""}
           <h4 class="sec-sub">Zuletzt verschickt</h4>
