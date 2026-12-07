@@ -149,6 +149,7 @@ async function boot() {
     $("admin-email").textContent = stored.user?.email || "";
     showScreen(true);
     loadSecurityAlerts();
+    openTabFromHash();
     try {
       await loadRestaurants();
     } catch (error) {
@@ -811,6 +812,11 @@ document.querySelectorAll(".tab-button").forEach((button) => {
   button.addEventListener("click", () => showTab(button.dataset.tab));
 });
 
+// Direkt-Link auf einen Reiter, z. B. admin.haviko.de/#sicherheit aus der Warn-Mail
+function openTabFromHash() {
+  if (location.hash === "#sicherheit") showTab("security");
+}
+
 $("appeals-refresh-button").addEventListener("click", () => loadAppeals());
 
 // --- Einreichungen (new-restaurant review queue) ---
@@ -931,6 +937,7 @@ async function showAppAfterLogin() {
   $("admin-email").textContent = app.session.user?.email || "";
   showScreen(true);
   loadSecurityAlerts();
+  openTabFromHash();
   try {
     await loadRestaurants();
   } catch (error) {
@@ -1349,7 +1356,7 @@ function renderWebFlags(rows) {
 const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website entsperrt", domain_remove: "Domain entfernt", plan_feature_set: "Feature Flag geändert",
   haviko_product_status: "Produktstatus geändert", haviko_product_upsert: "Produkt gespeichert", haviko_grant: "Zugang vergeben", haviko_revoke: "Zugang entzogen",
   haviko_flag_set: "Plattform-Flag geändert", haviko_flag_override: "Flag-Einzelregel geändert", haviko_user_lookup: "Konto gesucht",
-  rate_limit_release: "Sperre freigegeben" };
+  rate_limit_release: "Sperre freigegeben", security_settings_update: "Sicherheits-Schwellen geändert" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
@@ -1598,8 +1605,8 @@ const SEC_AREA = { login: "Anmeldung", moderation: "Prüf-KI", ai_chat: "KI-Chat
 const SEC_KEY_KIND = { email: "E-Mail", ip: "IP-Adresse", account: "Konto", code: "Kennung", none: "ohne Schlüssel" };
 const SEC_KIND = { text: "Text", image: "Bild" };
 const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
-  haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto" };
-const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload" };
+  haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center" };
+const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload", forms: "Formular", business: "Restaurant-Inhalt" };
 const SEC_CATEGORY = {
   sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",
   "harassment/threatening": "Belästigung mit Drohung", hate: "Hass", "hate/threatening": "Hass mit Drohung",
@@ -1633,7 +1640,9 @@ const SEC_ICON = {
   inbox: '<path d="M3 13.5L6 5h12l3 8.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13.5h5l1.5 3h5l1.5-3h5"/>',
   database: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
-  arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>'
+  arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.8 7l8.2 6 8.2-6"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>'
 };
 const secIcon = (name, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SEC_ICON[name] || ""}</svg>`;
 const secNum = (n) => Number(n || 0).toLocaleString("de-DE");
@@ -1679,14 +1688,14 @@ function secAlertCopy(a) {
       short: `Dateispeicher zu ${secPct(a.value)} belegt`,
       text: `${secSize(a.used)} von ${secSize(a.global)} für Dateien in HAVIKO IDs. ${a.level === "critical"
         ? "Bei 100 % können keine neuen Dateien mehr gesichert werden."
-        : `Hinweis ab ${secPct(a.threshold)}, Warnung ab 90 %.`}`
+        : `Hinweis ab ${secPct(a.threshold, 1)}, Warnung ab ${secPct(a.critical_at ?? 0.9, 1)}.`}`
     };
   }
   if (a.kind === "moderation") {
     return {
       title: `${a.level === "critical" ? "Sehr viele" : "Viele"} Prüf-KI-Aufrufe: ca. ${secNum(a.value)} in 24 Stunden`,
       short: `ca. ${secNum(a.value)} Prüf-KI-Aufrufe in 24 Stunden`,
-      text: `Geschätzter Wert (Untergrenze). ${a.level === "critical" ? "Warnung" : "Hinweis"} ab ${secNum(a.threshold)} pro Tag. Unter Ereignisse und Sperren siehst du, ob einzelne Konten auffallen.`
+      text: `Geschätzter Wert (Untergrenze). ${a.level === "critical" ? "Warnung" : "Hinweis"} ab ${secNum(a.threshold)} pro Tag${a.critical_at ? `, Warnung ab ${secNum(a.critical_at)}` : ""}. Unter Ereignisse und Sperren siehst du, ob einzelne Konten auffallen.`
     };
   }
   return { title: "Kostenwarnung", short: "Kostenwarnung", text: "" };
@@ -1730,6 +1739,7 @@ function secToolbar() {
   $("sec-action").classList.toggle("hidden", v !== "audit");
   $("sec-search").classList.toggle("hidden", v !== "audit");
   $("sec-days").classList.toggle("hidden", v !== "events" && v !== "audit");
+  $("sec-refresh").classList.toggle("hidden", v === "settings");
   $("sec-break").classList.toggle("hidden", v !== "events" && v !== "audit");
 }
 
@@ -1764,6 +1774,10 @@ async function loadSecurity({ quiet = false } = {}) {
       if (!sec.audit || !quiet) sec.audit = await rpc("admin_audit_log", { p_limit: 1000 }) || [];
       if (token !== sec.token) return;
       renderSecAudit();
+    } else if (v === "settings") {
+      const data = await rpc("admin_security_settings");
+      if (token !== sec.token) return;
+      renderSecSettings(data);
     }
   } catch (error) {
     if (token !== sec.token) return;
@@ -1917,7 +1931,8 @@ function renderSecChart() {
 /* ---------- Ereignisse ---------- */
 function secEventHtml(e) {
   const d = e.data || {}, t = (parts) => parts.filter(Boolean).map((x) => escapeHTML(x)).join(" · ");
-  if (e.type === "moderation") return t([SEC_CATEGORY[d.category] || d.category || "Ohne Angabe", SEC_KIND[d.kind] || d.kind, SEC_SOURCE[d.source] || d.source]);
+  if (e.type === "moderation") return t([SEC_CATEGORY[d.category] || d.category || "Ohne Angabe", SEC_KIND[d.kind] || d.kind, SEC_SOURCE[d.source] || d.source,
+    d.restaurant ? `${d.restaurant}${d.code ? ` (${d.code})` : ""}` : ""]);
   if (e.type === "lock") return `${t([SEC_AREA[d.area] || d.area, SEC_KEY_KIND[d.key_kind] || "Schlüssel"])} <code>${escapeHTML(d.key || "–")}</code> · ${t([`${secNum(d.attempts)} Versuche`])}`;
   const place = `${d.restaurant || "Restaurant"}${d.code ? ` (${d.code})` : ""}`;
   if (e.type === "device") return t([place, d.device_kind === "phone" ? "Handy" : "Web"]);
@@ -2010,6 +2025,19 @@ function secAuditDetails(a) {
   if (a.action === "rate_limit_release") {
     return [SEC_AREA[d.area] || d.area, SEC_KEY_KIND[d.key_kind], d.attempts != null ? `${secNum(d.attempts)} Versuche` : "", d.reason ? `Grund: ${d.reason}` : ""].filter(Boolean).join(" · ");
   }
+  if (a.action === "security_settings_update" && d.before && d.after) {
+    const b = d.before, n = d.after, parts = [];
+    const pair = (x, y, f) => `${f(x)} / ${f(y)}`;
+    const pct = (x) => secPct(x, 1);
+    if (Number(b.storage_warn) !== Number(n.storage_warn) || Number(b.storage_critical) !== Number(n.storage_critical)) {
+      parts.push(`Speicher ${pair(b.storage_warn, b.storage_critical, pct)} → ${pair(n.storage_warn, n.storage_critical, pct)}`);
+    }
+    if (Number(b.moderation_daily_warn) !== Number(n.moderation_daily_warn) || Number(b.moderation_daily_critical) !== Number(n.moderation_daily_critical)) {
+      parts.push(`Prüf-KI ${pair(b.moderation_daily_warn, b.moderation_daily_critical, secNum)} → ${pair(n.moderation_daily_warn, n.moderation_daily_critical, secNum)}`);
+    }
+    if (b.notify_email !== n.notify_email) parts.push(`E-Mail bei Warnung ${n.notify_email ? "an" : "aus"}`);
+    return parts.join(" · ");
+  }
   return Object.entries(d).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ");
 }
 
@@ -2034,6 +2062,125 @@ function renderSecAudit() {
       : `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>Keine Einträge für diese Auswahl.</p></div>`);
   $("sec-aprev")?.addEventListener("click", () => { sec.auditPage -= 1; renderSecAudit(); });
   $("sec-anext")?.addEventListener("click", () => { sec.auditPage += 1; renderSecAudit(); });
+}
+
+/* ---------- Schwellen und Benachrichtigung (admin_security_settings / admin_security_set_settings) ---------- */
+const SEC_NOTE_STATUS = { pending: ["Wird verschickt", "pending"], sending: ["Wird verschickt", "pending"], sent: ["Verschickt", "approved"], failed: ["Fehlgeschlagen", "rejected"] };
+const SEC_THR_ERR = {
+  invalid_storage: "Dateispeicher: Bitte Werte zwischen 1 und 100 % eingeben. Der Hinweis muss unter der Warnung liegen.",
+  invalid_moderation: "Prüf-KI: Bitte ganze Zahlen zwischen 1 und 1.000.000 eingeben. Der Hinweis muss unter der Warnung liegen."
+};
+const secPctInput = (share) => String(Math.round(Number(share || 0) * 1000) / 10).replace(".", ",");
+const secParse = (value) => { const t = String(value ?? "").trim().replace(/\./g, "").replace(",", "."); return t === "" ? NaN : Number(t); };
+const secParsePct = (value) => Number(String(value ?? "").trim().replace(",", "."));
+
+function secThrField(id, label, value, suffix, hint) {
+  return `<label class="sec-field" for="${id}"><span>${escapeHTML(label)}</span>
+    <span class="sec-input"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${escapeAttr(value)}" aria-describedby="${id}-hint"><i>${escapeHTML(suffix)}</i></span>
+    <small id="${id}-hint">${escapeHTML(hint)}</small></label>`;
+}
+
+function renderSecSettings(data) {
+  sec.settings = data || {};
+  const t = sec.settings.thresholds || {}, d = sec.settings.defaults || {}, cur = sec.settings.current || {};
+  const notes = sec.settings.notifications || [];
+  const recipients = Number(sec.settings.recipients || 0);
+  const noteRows = notes.map((n) => {
+    const [label, cls] = SEC_NOTE_STATUS[n.status] || [n.status, "none"];
+    const value = n.kind === "storage" ? secPct(n.value, 1) : `ca. ${secNum(n.value)}`;
+    const detail = n.status === "sent" ? `an ${secNum(n.recipients)} ${Number(n.recipients) === 1 ? "Adresse" : "Adressen"}` : "";
+    return `<tr><th scope="row">${escapeHTML(secWhen(n.sent_at || n.created_at))}</th><td>${escapeHTML(n.kind === "storage" ? "Dateispeicher" : "Prüf-KI-Aufrufe")}</td>
+      <td class="num">${escapeHTML(value)}</td><td><span class="badge status-${cls}">${escapeHTML(label)}</span>${detail ? ` <small class="muted">${escapeHTML(detail)}</small>` : ""}</td></tr>`;
+  }).join("");
+
+  $("sec-content").innerHTML = `
+    <p class="muted sec-note">Ab diesen Werten erscheinen Hinweise (gelb) und Warnungen (rot) im Security Center, auf der Startseite und am Reiter. Jede Änderung steht im Audit-Log.</p>
+    <form id="sec-thr-form" class="sec-thr" novalidate>
+      <div class="sec-grid">
+        <section class="sec-card">
+          <div class="sec-card-head"><h3 class="sec-h-ic">${secIcon("database", 16)} Dateispeicher</h3><span class="sec-now">Jetzt ${escapeHTML(secPct(cur.storage_share, 1))}</span></div>
+          <p class="sec-thr-desc">Anteil am gemeinsamen Datei-Limit aller HAVIKO IDs (${escapeHTML(secSize(cur.storage_global))}).</p>
+          <div class="sec-thr-row">
+            ${secThrField("thr-sw", "Hinweis ab", secPctInput(t.storage_warn), "%", `Standard ${secPctInput(d.storage_warn)} %`)}
+            ${secThrField("thr-sc", "Warnung ab", secPctInput(t.storage_critical), "%", `Standard ${secPctInput(d.storage_critical)} %`)}
+          </div>
+        </section>
+        <section class="sec-card">
+          <div class="sec-card-head"><h3 class="sec-h-ic">${secIcon("chip", 16)} Prüf-KI-Aufrufe</h3><span class="sec-now">Jetzt ca. ${escapeHTML(secNum(cur.moderation_estimate))}</span></div>
+          <p class="sec-thr-desc">Geschätzte Prüfungen in 24 Stunden (Untergrenze).</p>
+          <div class="sec-thr-row">
+            ${secThrField("thr-mw", "Hinweis ab", secNum(t.moderation_daily_warn), "pro Tag", `Standard ${secNum(d.moderation_daily_warn)}`)}
+            ${secThrField("thr-mc", "Warnung ab", secNum(t.moderation_daily_critical), "pro Tag", `Standard ${secNum(d.moderation_daily_critical)}`)}
+          </div>
+        </section>
+        <section class="sec-card sec-wide">
+          <div class="sec-card-head"><h3 class="sec-h-ic">${secIcon("mail", 16)} Benachrichtigung</h3></div>
+          <label class="sec-switch">
+            <input type="checkbox" id="thr-notify" role="switch"${sec.settings.notify_email ? " checked" : ""}>
+            <span class="sec-switch-ui" aria-hidden="true"></span>
+            <span class="sec-switch-t"><b>E-Mail an Super-Admins bei Warnung</b>
+              <small>${recipients ? `Geht an ${secNum(recipients)} hinterlegte ${recipients === 1 ? "Adresse" : "Adressen"}.` : "Es ist keine Super-Admin-Adresse hinterlegt."} Geprüft wird alle 15 Minuten, zu jeder Warnung kommt höchstens eine E-Mail in 24 Stunden. Hinweise (gelb) lösen keine E-Mail aus.</small></span>
+          </label>
+          ${sec.settings.check_active === false ? `<p class="sec-thr-off">${secIcon("alert", 14)} Die automatische Prüfung ist zurzeit nicht aktiv.</p>` : ""}
+          <h4 class="sec-sub">Zuletzt verschickt</h4>
+          ${notes.length ? `<table class="sec-mini"><thead><tr><th scope="col">Zeit</th><th scope="col">Warnung</th><th scope="col" class="num">Wert</th><th scope="col">Status</th></tr></thead><tbody>${noteRows}</tbody></table>`
+            : `<p class="muted sec-empty">Bisher war keine E-Mail nötig.</p>`}
+        </section>
+      </div>
+      <p id="sec-thr-error" class="form-error hidden" role="alert"></p>
+      <div class="sec-thr-actions">
+        <span class="muted">${sec.settings.changed_at ? `Zuletzt geändert am ${escapeHTML(fmtDate(sec.settings.changed_at))}` : "Es gelten die Standardwerte."}</span>
+        <button type="button" class="secondary" id="sec-thr-defaults">Standardwerte einsetzen</button>
+        <button type="submit" class="primary" id="sec-thr-save">Speichern</button>
+      </div>
+    </form>`;
+
+  $("sec-thr-defaults").addEventListener("click", () => {
+    $("thr-sw").value = secPctInput(d.storage_warn);
+    $("thr-sc").value = secPctInput(d.storage_critical);
+    $("thr-mw").value = secNum(d.moderation_daily_warn);
+    $("thr-mc").value = secNum(d.moderation_daily_critical);
+    $("sec-thr-error").classList.add("hidden");
+  });
+  $("sec-thr-form").addEventListener("submit", (event) => { event.preventDefault(); secSaveSettings(); });
+}
+
+function secThrError(text, fieldId) {
+  $("sec-thr-error").textContent = text;
+  $("sec-thr-error").classList.remove("hidden");
+  if (fieldId) $(fieldId).focus();
+}
+
+async function secSaveSettings() {
+  const sw = secParsePct($("thr-sw").value), sc = secParsePct($("thr-sc").value);
+  const mw = secParse($("thr-mw").value), mc = secParse($("thr-mc").value);
+  const notify = $("thr-notify").checked;
+  $("sec-thr-error").classList.add("hidden");
+  if (![sw, sc].every((x) => Number.isFinite(x) && x >= 1 && x <= 100) || sw >= sc) return secThrError(SEC_THR_ERR.invalid_storage, "thr-sw");
+  if (![mw, mc].every((x) => Number.isInteger(x) && x >= 1 && x <= 1000000) || mw >= mc) return secThrError(SEC_THR_ERR.invalid_moderation, "thr-mw");
+  const t = sec.settings?.thresholds || {};
+  const same = Math.round(sw * 10) === Math.round(Number(t.storage_warn) * 1000) && Math.round(sc * 10) === Math.round(Number(t.storage_critical) * 1000)
+    && mw === Number(t.moderation_daily_warn) && mc === Number(t.moderation_daily_critical) && notify === Boolean(sec.settings?.notify_email);
+  if (same) { secFlash("Es gab nichts zu speichern."); return; }
+  const button = $("sec-thr-save");
+  button.disabled = true;
+  try {
+    const data = await rpc("admin_security_set_settings", {
+      p_storage_warn: Math.round(sw * 10) / 1000, p_storage_critical: Math.round(sc * 10) / 1000,
+      p_moderation_warn: mw, p_moderation_critical: mc, p_notify_email: notify
+    });
+    renderSecSettings(data);
+    sec.audit = null;
+    loadSecurityAlerts();
+    secFlash("Gespeichert. Die Änderung steht im Audit-Log.");
+  } catch (error) {
+    button.disabled = false;
+    const code = /invalid_(storage|moderation)/.exec(error?.message || "")?.[0];
+    if (code) secThrError(SEC_THR_ERR[code], code === "invalid_storage" ? "thr-sw" : "thr-mw");
+    else if (missingFn(error)) secThrError(SEC_SETUP);
+    else if (/Access denied/i.test(error?.message || "")) secThrError("Kein Zugriff. Bitte abmelden und mit dem Code aus der Authenticator-App neu anmelden.");
+    else secThrError(error?.message || "Das hat nicht geklappt.");
+  }
 }
 
 /* ---------- Bedienelemente ---------- */
