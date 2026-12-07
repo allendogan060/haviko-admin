@@ -366,3 +366,14 @@ button.confirm { background: var(--action-soft); color: var(--action); }
   #admin-email{display:none}
   .main{padding:16px 12px}
 }
+
+/* Kopfzeile auf dem grünen Verlauf (haviko-app.css): helle Schrift für Marke, Reiter und Aktionen */
+header.topbar .brand { color: #fff; }
+header.topbar .brand span { color: rgba(255, 255, 255, 0.72); }
+header.topbar .tab-button { color: rgba(255, 255, 255, 0.84); }
+header.topbar .tab-button:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+header.topbar .tab-button.active { background: #fff; color: var(--forest); }
+header.topbar .tab-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+header.topbar #admin-email { color: rgba(255, 255, 255, 0.78); }
+header.topbar #signout-button { background: rgba(255, 255, 255, 0.16) !important; color: #fff !important; }
+header.topbar #signout-button:hover { background: rgba(255, 255, 255, 0.26) !important; }
