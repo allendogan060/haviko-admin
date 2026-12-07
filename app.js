@@ -148,6 +148,7 @@ async function boot() {
     // just shows a retryable error in the list.
     $("admin-email").textContent = stored.user?.email || "";
     showScreen(true);
+    loadSecurityAlerts();
     try {
       await loadRestaurants();
     } catch (error) {
@@ -793,14 +794,17 @@ function showTab(tab) {
   $("reports-view").classList.toggle("hidden", tab !== "reports");
   $("websites-view").classList.toggle("hidden", tab !== "websites");
   $("platform-view").classList.toggle("hidden", tab !== "platform");
+  $("security-view").classList.toggle("hidden", tab !== "security");
   document.querySelectorAll(".tab-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.tab === tab);
   });
+  document.querySelector(".tab-button.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (tab === "appeals") loadAppeals();
   if (tab === "submissions") loadSubmissions();
   if (tab === "reports") loadReports();
   if (tab === "websites") loadWebsites();
   if (tab === "platform") loadPlatform();
+  if (tab === "security") loadSecurity();
 }
 
 document.querySelectorAll(".tab-button").forEach((button) => {
@@ -926,6 +930,7 @@ $("login-form").addEventListener("submit", async (event) => {
 async function showAppAfterLogin() {
   $("admin-email").textContent = app.session.user?.email || "";
   showScreen(true);
+  loadSecurityAlerts();
   try {
     await loadRestaurants();
   } catch (error) {
@@ -1175,6 +1180,7 @@ $("mfa-setup-verify").addEventListener("click", async () => {
 $("signout-button").addEventListener("click", () => {
   clearSession();
   updateMfaUi(null);
+  secSetAlerts([]);
   showScreen(false);
 });
 
@@ -1342,7 +1348,8 @@ function renderWebFlags(rows) {
 
 const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website entsperrt", domain_remove: "Domain entfernt", plan_feature_set: "Feature Flag geändert",
   haviko_product_status: "Produktstatus geändert", haviko_product_upsert: "Produkt gespeichert", haviko_grant: "Zugang vergeben", haviko_revoke: "Zugang entzogen",
-  haviko_flag_set: "Plattform-Flag geändert", haviko_flag_override: "Flag-Einzelregel geändert", haviko_user_lookup: "Konto gesucht" };
+  haviko_flag_set: "Plattform-Flag geändert", haviko_flag_override: "Flag-Einzelregel geändert", haviko_user_lookup: "Konto gesucht",
+  rate_limit_release: "Sperre freigegeben" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
@@ -1577,5 +1584,482 @@ document.querySelectorAll("#pf-seg .seg-btn").forEach((b) => b.addEventListener(
 $("pf-refresh").addEventListener("click", () => loadPlatform());
 $("pf-status").addEventListener("change", () => renderPfProducts());
 $("pf-search").addEventListener("input", () => { clearTimeout(pf.timer); pf.timer = setTimeout(renderPfProducts, 150); });
+
+// --- Sicherheit (Security Center): Übersicht, Ereignisse, Sperren, Audit-Log, Kostenwarnungen ---
+// Daten nur über die admin_security_*-Funktionen (Super-Admin; mit A-04 zusätzlich zweiter Faktor).
+// Konten erscheinen nur als HAVIKO-ID-Nummer oder Kürzel, Rate-Limit-Schlüssel kommen bereits gekürzt vom Server.
+const sec = { view: "overview", range: "d7", metric: "moderation", overview: null, token: 0, offset: 0,
+  audit: null, auditPage: 0, timer: null, resizeTimer: null, flashTimer: null, release: null };
+const SEC_PAGE = 50;
+const SEC_SETUP = "Das Security Center wird gerade eingerichtet. Bitte später erneut öffnen.";
+const SEC_TYPE = { moderation: "Prüf-KI", lock: "Sperre", device: "Gerätewechsel", report: "Restaurant-Meldung", review: "Bewertung" };
+const SEC_TYPE_ICON = { moderation: "shield", lock: "lock", device: "phone", report: "flag", review: "star" };
+const SEC_AREA = { login: "Anmeldung", moderation: "Prüf-KI", ai_chat: "KI-Chat", email: "E-Mail-Versand", restaurants: "Restaurants", other: "Sonstiges" };
+const SEC_KEY_KIND = { email: "E-Mail", ip: "IP-Adresse", account: "Konto", code: "Kennung", none: "ohne Schlüssel" };
+const SEC_KIND = { text: "Text", image: "Bild" };
+const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
+  haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto" };
+const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload" };
+const SEC_CATEGORY = {
+  sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",
+  "harassment/threatening": "Belästigung mit Drohung", hate: "Hass", "hate/threatening": "Hass mit Drohung",
+  illicit: "Illegale Inhalte", "illicit/violent": "Illegale Inhalte mit Gewalt", "self-harm": "Selbstverletzung",
+  "self-harm/intent": "Selbstverletzung (Absicht)", "self-harm/instructions": "Selbstverletzung (Anleitung)",
+  violence: "Gewalt", "violence/graphic": "Drastische Gewalt", flagged: "Sonstiger Verstoß", unknown: "Ohne Angabe"
+};
+const SEC_APP = { account: "Profilbild", business: "Business", gastportal: "Gastportal", unknown: "Ohne App" };
+const SEC_STATUS = {
+  device: { pending: ["Offen", "pending"], approved: ["Bestätigt", "approved"], denied: ["Abgelehnt", "rejected"], expired: ["Abgelaufen", "none"], used: ["Abgeschlossen", "approved"] },
+  report: { pending: ["Wird geprüft", "pending"], reviewed: ["Geprüft", "approved"], dismissed: ["Verworfen", "none"] },
+  review: { pending: ["Offen", "pending"], manual_review: ["Manuelle Prüfung", "pending"], dismissed: ["Verworfen", "none"], hidden: ["Ausgeblendet", "rejected"], under_review: ["Wird geprüft", "pending"] }
+};
+const SEC_METRIC = {
+  moderation: ["Ablehnungen", "Prüf-KI-Ablehnungen", "Ablehnung", "Ablehnungen"],
+  locks: ["Sperren", "Sperren", "Sperre", "Sperren"],
+  accounts: ["HAVIKO IDs", "Neue HAVIKO IDs", "neue HAVIKO ID", "neue HAVIKO IDs"],
+  reports: ["Meldungen", "Meldungen", "Meldung", "Meldungen"],
+  devices: ["Gerätewechsel", "Gerätewechsel-Anfragen", "Anfrage", "Anfragen"]
+};
+const SEC_ICON = {
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/>',
+  check: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.8"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>',
+  flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.5 4.5L17 13H5"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+  alert: '<path d="M10.3 4.2L2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5"/><path d="M12 17.5h.01"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c1.4-3.8 4.3-5.8 7.5-5.8s6.1 2 7.5 5.8"/>',
+  inbox: '<path d="M3 13.5L6 5h12l3 8.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 13.5h5l1.5 3h5l1.5-3h5"/>',
+  database: '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
+  arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>'
+};
+const secIcon = (name, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SEC_ICON[name] || ""}</svg>`;
+const secNum = (n) => Number(n || 0).toLocaleString("de-DE");
+const secPct = (x, digits = 0) => `${(Number(x || 0) * 100).toLocaleString("de-DE", { maximumFractionDigits: digits })} %`;
+function secSize(bytes) {
+  const b = Number(bytes || 0), mb = b / 1048576;
+  if (mb >= 1024) return `${(mb / 1024).toLocaleString("de-DE", { maximumFractionDigits: 1 })} GB`;
+  if (mb >= 1) return `${mb.toLocaleString("de-DE", { maximumFractionDigits: mb >= 100 ? 0 : 1 })} MB`;
+  return `${Math.round(b / 1024).toLocaleString("de-DE")} KB`;
+}
+function secUntil(date) {
+  const min = Math.round((new Date(date) - Date.now()) / 60000);
+  if (min <= 0) return "läuft ab";
+  if (min < 60) return `noch ${min} Min.`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `noch ${h} Std.` : `noch ${Math.round(h / 24)} Tage`;
+}
+const secWhen = (d) => (d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–");
+const secApp = (key) => (key ? SEC_APP[key] || key.charAt(0).toUpperCase() + key.slice(1) : "–");
+const secBadge = (group, status) => { const [label, cls] = SEC_STATUS[group]?.[status] || [status || "–", "none"]; return `<span class="badge status-${cls}">${escapeHTML(label)}</span>`; };
+
+function secError(error) {
+  let text = error?.message || "Das hat nicht geklappt.";
+  if (missingFn(error)) text = SEC_SETUP;
+  else if (/Access denied/i.test(text)) text = "Kein Zugriff. Bitte abmelden und mit dem Code aus der Authenticator-App neu anmelden.";
+  else if (error?.status === 401) text = "Die Anmeldung ist abgelaufen. Bitte neu anmelden.";
+  $("sec-error").textContent = text;
+  $("sec-error").classList.remove("hidden");
+}
+
+function secFlash(text) {
+  clearTimeout(sec.flashTimer);
+  $("sec-flash").textContent = text;
+  $("sec-flash").classList.remove("hidden");
+  sec.flashTimer = setTimeout(() => $("sec-flash").classList.add("hidden"), 5000);
+}
+
+/* ---------- Kostenwarnungen (Security Center oben, Startseite, Punkt am Tab) ---------- */
+function secAlertCopy(a) {
+  if (a.kind === "storage") {
+    return {
+      title: a.level === "critical" ? `Dateispeicher fast voll: ${secPct(a.value)} belegt` : `Dateispeicher zu ${secPct(a.value)} belegt`,
+      short: `Dateispeicher zu ${secPct(a.value)} belegt`,
+      text: `${secSize(a.used)} von ${secSize(a.global)} für Dateien in HAVIKO IDs. ${a.level === "critical"
+        ? "Bei 100 % können keine neuen Dateien mehr gesichert werden."
+        : `Hinweis ab ${secPct(a.threshold)}, Warnung ab 90 %.`}`
+    };
+  }
+  if (a.kind === "moderation") {
+    return {
+      title: `${a.level === "critical" ? "Sehr viele" : "Viele"} Prüf-KI-Aufrufe: ca. ${secNum(a.value)} in 24 Stunden`,
+      short: `ca. ${secNum(a.value)} Prüf-KI-Aufrufe in 24 Stunden`,
+      text: `Geschätzter Wert (Untergrenze). ${a.level === "critical" ? "Warnung" : "Hinweis"} ab ${secNum(a.threshold)} pro Tag. Unter Ereignisse und Sperren siehst du, ob einzelne Konten auffallen.`
+    };
+  }
+  return { title: "Kostenwarnung", short: "Kostenwarnung", text: "" };
+}
+
+function secSetAlerts(alerts) {
+  const list = Array.isArray(alerts) ? alerts : [];
+  const level = list.some((a) => a.level === "critical") ? "critical" : list.length ? "warn" : "";
+  $("sec-alerts").innerHTML = list.map((a) => {
+    const c = secAlertCopy(a);
+    return `<div class="sec-alert sec-alert--${a.level === "critical" ? "critical" : "warn"}" role="status"><span class="sec-alert-ic">${secIcon("alert", 18)}</span><div class="sec-alert-t"><b>${escapeHTML(c.title)}</b><span>${escapeHTML(c.text)}</span></div></div>`;
+  }).join("");
+  const dot = $("sec-tab-dot");
+  dot.className = level ? `tab-dot tab-dot--${level}` : "tab-dot hidden";
+  const hint = $("sec-home-hint");
+  if (!level) {
+    hint.className = "sec-alert sec-home hidden";
+    hint.innerHTML = "";
+    return;
+  }
+  hint.className = `sec-alert sec-home sec-alert--${level}`;
+  hint.innerHTML = `<span class="sec-alert-ic">${secIcon("alert", 18)}</span>
+    <div class="sec-alert-t"><b>${list.length === 1 ? "Kostenwarnung" : `${list.length} Kostenwarnungen`}</b><span>${escapeHTML(list.map((a) => secAlertCopy(a).short).join(" · "))}</span></div>
+    <button type="button" class="secondary small" id="sec-home-open">Security Center öffnen</button>`;
+  $("sec-home-open").addEventListener("click", () => { sec.view = "overview"; showTab("security"); });
+}
+
+async function loadSecurityAlerts() {
+  try { secSetAlerts(await rpc("admin_security_alerts")); }
+  catch { secSetAlerts([]); }
+}
+
+/* ---------- Laden und Umschalten ---------- */
+function secToolbar() {
+  const v = sec.view;
+  document.querySelectorAll("#sec-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.sec === v));
+  document.querySelectorAll("#sec-range .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.range === sec.range));
+  $("sec-range").classList.toggle("hidden", v !== "overview");
+  $("sec-type").classList.toggle("hidden", v !== "events");
+  $("sec-app").classList.toggle("hidden", v !== "events");
+  $("sec-action").classList.toggle("hidden", v !== "audit");
+  $("sec-search").classList.toggle("hidden", v !== "audit");
+  $("sec-days").classList.toggle("hidden", v !== "events" && v !== "audit");
+  $("sec-break").classList.toggle("hidden", v !== "events" && v !== "audit");
+}
+
+async function loadSecurity({ quiet = false } = {}) {
+  const token = ++sec.token;
+  const v = sec.view;
+  secToolbar();
+  $("sec-error").classList.add("hidden");
+  if (!quiet) $("sec-content").innerHTML = `<p class="muted">Lädt …</p>`;
+  try {
+    if (v === "overview") {
+      const ov = await rpc("admin_security_overview");
+      if (token !== sec.token) return;
+      sec.overview = ov;
+      secSetAlerts(ov.alerts);
+      renderSecOverview();
+      return;
+    }
+    loadSecurityAlerts();
+    if (v === "events") {
+      const data = await rpc("admin_security_events", {
+        p_type: $("sec-type").value || null, p_app: $("sec-app").value || null,
+        p_days: Number($("sec-days").value) || 7, p_limit: SEC_PAGE, p_offset: sec.offset
+      });
+      if (token !== sec.token) return;
+      renderSecEvents(data);
+    } else if (v === "locks") {
+      const rows = await rpc("admin_security_locks");
+      if (token !== sec.token) return;
+      renderSecLocks(rows || []);
+    } else if (v === "audit") {
+      if (!sec.audit || !quiet) sec.audit = await rpc("admin_audit_log", { p_limit: 1000 }) || [];
+      if (token !== sec.token) return;
+      renderSecAudit();
+    }
+  } catch (error) {
+    if (token !== sec.token) return;
+    $("sec-content").innerHTML = "";
+    secError(error);
+  }
+}
+
+/* ---------- Übersicht ---------- */
+function secMiniTable(title, rows, labelOf, cols, empty) {
+  const r = sec.range;
+  return `<section class="sec-card"><h3>${escapeHTML(title)}</h3>${rows.length ? `<table class="sec-mini">
+    <thead><tr><th scope="col">${escapeHTML(cols[0])}</th>${cols.slice(1).map(([k, t]) => `<th scope="col" class="num${k === r ? " sel" : ""}">${t}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((x) => `<tr><th scope="row">${escapeHTML(labelOf(x))}</th>${cols.slice(1).map(([k]) => `<td class="num${k === r ? " sel" : ""}">${secNum(x[k])}</td>`).join("")}</tr>`).join("")}</tbody>
+  </table>` : `<p class="muted sec-empty">${escapeHTML(empty)}</p>`}</section>`;
+}
+
+function renderSecOverview() {
+  const o = sec.overview;
+  if (!o) return;
+  const r = sec.range;
+  const mod = o.moderation || {}, locks = o.locks || {}, acc = o.accounts || {}, st = o.storage || {}, open = o.open || {}, cost = o.cost || {};
+  const kinds = Object.fromEntries((mod.by_kind || []).map((k) => [k.key, k[r]]));
+  const openParts = [
+    ["Restaurant-Meldungen", open.restaurant_reports, "reports"], ["Bewertungsmeldungen", open.review_reports, null],
+    ["Bewertungen in Prüfung", open.reviews_under_review, null], ["Widersprüche", open.appeals, "appeals"],
+    ["Gerätewechsel-Anfragen", open.device_requests, null]
+  ];
+  const openTotal = openParts.reduce((s, [, n]) => s + Number(n || 0), 0);
+  const stLevel = st.share >= (o.thresholds?.storage_critical ?? 0.9) ? "critical" : st.share >= (o.thresholds?.storage_warn ?? 0.7) ? "warn" : "ok";
+  const label = { d1: "24 h", d7: "7 Tage", d30: "30 Tage" }[r];
+  const cards = [
+    ["shield", "Prüf-KI-Ablehnungen", secNum(mod[r]), `${label} · Text ${secNum(kinds.text)} · Bild ${secNum(kinds.image)}`],
+    ["lock", "Sperren", secNum(locks[r]), `${label} · ${secNum(locks.active)} jetzt aktiv`],
+    ["user", "Neue HAVIKO IDs", secNum(acc[r]), `${label} · ${secNum(acc.total)} insgesamt`],
+    ["inbox", "Offene Vorgänge", secNum(openTotal), openTotal ? "Meldungen, Widersprüche, Gerätewechsel" : "nichts offen"],
+    ["database", "Dateispeicher", secPct(st.share, 1), `${secSize(st.used)} von ${secSize(st.global)}`],
+    ["chip", "Prüf-KI-Aufrufe", Number(cost.estimate_24h) ? `ca. ${secNum(cost.estimate_24h)}` : "0", "letzte 24 h · geschätzt"]
+  ];
+  const metricBtns = Object.entries(SEC_METRIC).map(([k, [short]]) => `<button class="seg-btn${k === sec.metric ? " active" : ""}" data-metric="${k}">${escapeHTML(short)}</button>`).join("");
+  const top = st.top || [];
+  const meterPct = Math.min(100, Math.max(0, Number(st.share || 0) * 100));
+  const warnAt = (o.thresholds?.storage_warn ?? 0.7) * 100, critAt = (o.thresholds?.storage_critical ?? 0.9) * 100;
+  const rangeCols = [["d1", "24 h"], ["d7", "7 T."], ["d30", "30 T."]];
+
+  $("sec-content").innerHTML = `
+    <div class="web-overview sec-kpis">${cards.map(([ic, t, n, sub]) => `<div class="web-stat"><span>${secIcon(ic, 14)} ${escapeHTML(t)}</span><b>${escapeHTML(n)}</b><small>${escapeHTML(sub)}</small></div>`).join("")}</div>
+
+    <section class="sec-card">
+      <div class="sec-card-head"><h3>Verlauf</h3><div class="segmented" id="sec-metric" role="group" aria-label="Kennzahl">${metricBtns}</div></div>
+      <p class="sec-chart-title" id="sec-chart-title"></p>
+      <div class="sec-chart" id="sec-chart"></div>
+      <details class="sec-details"><summary>Als Tabelle anzeigen</summary><div id="sec-chart-table"></div></details>
+    </section>
+
+    <div class="sec-grid">
+      ${secMiniTable("Ablehnungen nach Kategorie", mod.by_category || [], (x) => SEC_CATEGORY[x.key] || x.key, ["Kategorie", ...rangeCols], "Keine Ablehnungen in den letzten 30 Tagen.")}
+      ${secMiniTable("Ablehnungen nach App", mod.by_app || [], (x) => secApp(x.key), ["App", ...rangeCols], "Keine Ablehnungen in den letzten 30 Tagen.")}
+      ${secMiniTable("Sperren nach Bereich", (locks.by_area || []), (x) => SEC_AREA[x.key] || x.key, ["Bereich", ["active", "Aktiv"], ...rangeCols], "Keine Sperren in den letzten 30 Tagen.")}
+      <section class="sec-card">
+        <h3>Offene Vorgänge</h3>
+        <ul class="sec-open">${openParts.map(([t, n, tab]) => `<li><span>${escapeHTML(t)}</span><b class="${Number(n) ? "has" : ""}">${secNum(n)}</b>${tab && Number(n) ? `<button class="secondary small" data-open-tab="${tab}">Öffnen</button>` : "<i></i>"}</li>`).join("")}</ul>
+      </section>
+      <section class="sec-card sec-wide">
+        <h3>Dateispeicher in HAVIKO IDs</h3>
+        <div class="sec-meter sec-meter--${stLevel}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${meterPct.toFixed(1)}" aria-label="Belegung des globalen Datei-Limits">
+          <span class="sec-meter-fill" style="width:${meterPct}%"></span>
+          <i class="sec-meter-mark" style="left:${warnAt}%" title="Hinweis ab ${warnAt} %"></i><i class="sec-meter-mark" style="left:${critAt}%" title="Warnung ab ${critAt} %"></i>
+        </div>
+        <p class="sec-meter-legend"><b>${secSize(st.used)}</b> von ${secSize(st.global)} belegt (${secPct(st.share, 1)}) · ${secNum(st.files)} Dateien in ${secNum(st.accounts)} Konten · Hinweis ab ${warnAt} %, Warnung ab ${critAt} %</p>
+        ${top.length ? `<table class="sec-mini"><thead><tr><th scope="col">Größte Konten</th><th scope="col" class="num">Dateien</th><th scope="col" class="num">Belegt</th><th scope="col" class="num">vom Konto-Limit</th></tr></thead>
+          <tbody>${top.map((t) => `<tr><th scope="row"><code>${escapeHTML(t.label)}</code></th><td class="num">${secNum(t.files)}</td><td class="num">${secSize(t.bytes)}</td><td class="num">${secPct(t.bytes / (st.quota || 1))}</td></tr>`).join("")}</tbody></table>`
+          : `<p class="muted sec-empty">Noch keine Dateien gesichert.</p>`}
+      </section>
+    </div>
+    <p class="sec-foot">So wird gezählt: Sperren werden je Schlüssel nur mit dem letzten Stand gespeichert, ältere Sperren desselben Schlüssels fehlen (Werte sind eine Untergrenze). Prüf-KI-Aufrufe werden nicht einzeln gespeichert; die Zahl ist eine Schätzung aus Ratenzählern, Ablehnungen und gesicherten Dateien. Ablehnungen, neue HAVIKO IDs und Speicher sind genaue Werte. Stand ${escapeHTML(fmtDate(o.generated_at))}.</p>`;
+
+  $("sec-metric").querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => {
+    sec.metric = b.dataset.metric;
+    $("sec-metric").querySelectorAll("[data-metric]").forEach((x) => x.classList.toggle("active", x === b));
+    renderSecChart();
+  }));
+  $("sec-content").querySelectorAll("[data-open-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.openTab)));
+  renderSecChart();
+}
+
+function secTicks(max) {
+  if (max <= 4) return [0, 1, 2, 3, 4];
+  const raw = max / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
+  const top = Math.ceil(max / step) * step;
+  return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
+}
+
+function renderSecChart() {
+  const o = sec.overview, box = $("sec-chart");
+  if (!o || !box) return;
+  const hourly = sec.range === "d1";
+  const points = hourly ? (o.series?.hourly || []) : (o.series?.daily || []).slice(sec.range === "d7" ? -7 : -30);
+  const [, title, one, many] = SEC_METRIC[sec.metric];
+  const values = points.map((p) => Number(p[sec.metric] || 0));
+  const total = values.reduce((s, v) => s + v, 0);
+  const when = (p) => hourly
+    ? `${new Date(p.t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`
+    : new Date(`${p.t}T12:00:00`).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
+  const axisLabel = (p) => hourly
+    ? new Date(p.t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+    : new Date(`${p.t}T12:00:00`).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  $("sec-chart-title").textContent = `${title} pro ${hourly ? "Stunde, letzte 24 Stunden" : `Tag, letzte ${points.length} Tage`} · zusammen ${secNum(total)}`;
+
+  const W = Math.max(260, Math.round(box.clientWidth || 640)), H = 210, padL = 36, padR = 6, padT = 10, padB = 26;
+  const ticks = secTicks(Math.max(...values, 0));
+  const yMax = ticks[ticks.length - 1] || 1;
+  const plotW = W - padL - padR, plotH = H - padT - padB, base = padT + plotH;
+  const n = Math.max(points.length, 1), slot = plotW / n, bw = Math.max(3, Math.min(24, slot * 0.68));
+  const y = (v) => base - (v / yMax) * plotH;
+  const every = Math.max(1, Math.ceil(46 / slot));
+  const grid = ticks.map((t) => `<line x1="${padL}" x2="${W - padR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" class="${t === 0 ? "sec-axis" : "sec-grid-line"}"/><text x="${padL - 8}" y="${(y(t) + 4).toFixed(1)}" class="sec-tick" text-anchor="end">${secNum(t)}</text>`).join("");
+  const bars = points.map((p, i) => {
+    const v = values[i], x = padL + i * slot + (slot - bw) / 2, h = (v / yMax) * plotH;
+    const rr = Math.min(4, h, bw / 2);
+    const bar = v > 0 ? `<path class="sec-bar" data-i="${i}" d="M${x.toFixed(1)},${base} V${(base - h + rr).toFixed(1)} Q${x.toFixed(1)},${(base - h).toFixed(1)} ${(x + rr).toFixed(1)},${(base - h).toFixed(1)} H${(x + bw - rr).toFixed(1)} Q${(x + bw).toFixed(1)},${(base - h).toFixed(1)} ${(x + bw).toFixed(1)},${(base - h + rr).toFixed(1)} V${base} Z"/>` : "";
+    const label = (n - 1 - i) % every === 0 ? `<text x="${(padL + i * slot + slot / 2).toFixed(1)}" y="${H - 8}" class="sec-tick" text-anchor="middle">${escapeHTML(axisLabel(p))}</text>` : "";
+    return `${bar}${label}<rect class="sec-hit" data-i="${i}" x="${(padL + i * slot).toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}"/>`;
+  }).join("");
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeAttr($("sec-chart-title").textContent)}">${grid}${bars}</svg>${total ? "" : `<p class="sec-chart-empty">Keine ${escapeHTML(many)} im Zeitraum.</p>`}<div class="sec-tip hidden" role="presentation"></div>`;
+
+  const tip = box.querySelector(".sec-tip");
+  const show = (i, target) => {
+    box.querySelectorAll(".sec-bar.on, .sec-hit.on").forEach((el) => el.classList.remove("on"));
+    box.querySelectorAll(`[data-i="${i}"]`).forEach((el) => el.classList.add("on"));
+    tip.innerHTML = `<b>${secNum(values[i])}</b> ${escapeHTML(values[i] === 1 ? one : many)}<span>${escapeHTML(when(points[i]))}</span>`;
+    tip.classList.remove("hidden");
+    const r = target.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const cx = r.left - b.left + r.width / 2;
+    tip.style.left = `${Math.min(Math.max(cx, 70), b.width - 70)}px`;
+    tip.style.top = `${Math.max(tip.offsetHeight + 4, y(values[i]) - 10)}px`;
+  };
+  box.querySelectorAll(".sec-hit").forEach((el) => {
+    el.addEventListener("mouseenter", () => show(Number(el.dataset.i), el));
+    el.addEventListener("click", () => show(Number(el.dataset.i), el));
+  });
+  box.querySelector("svg").addEventListener("mouseleave", () => {
+    tip.classList.add("hidden");
+    box.querySelectorAll(".on").forEach((el) => el.classList.remove("on"));
+  });
+
+  $("sec-chart-table").innerHTML = `<table class="sec-mini"><thead><tr><th scope="col">${hourly ? "Stunde" : "Tag"}</th><th scope="col" class="num">${escapeHTML(title)}</th></tr></thead><tbody>${points.slice().reverse().map((p) => `<tr><th scope="row">${escapeHTML(when(p))}</th><td class="num">${secNum(p[sec.metric])}</td></tr>`).join("")}</tbody></table>`;
+}
+
+/* ---------- Ereignisse ---------- */
+function secEventHtml(e) {
+  const d = e.data || {}, t = (parts) => parts.filter(Boolean).map((x) => escapeHTML(x)).join(" · ");
+  if (e.type === "moderation") return t([SEC_CATEGORY[d.category] || d.category || "Ohne Angabe", SEC_KIND[d.kind] || d.kind, SEC_SOURCE[d.source] || d.source]);
+  if (e.type === "lock") return `${t([SEC_AREA[d.area] || d.area, SEC_KEY_KIND[d.key_kind] || "Schlüssel"])} <code>${escapeHTML(d.key || "–")}</code> · ${t([`${secNum(d.attempts)} Versuche`])}`;
+  const place = `${d.restaurant || "Restaurant"}${d.code ? ` (${d.code})` : ""}`;
+  if (e.type === "device") return t([place, d.device_kind === "phone" ? "Handy" : "Web"]);
+  if (e.type === "report") return t([place, d.reason || "ohne Grund"]);
+  if (e.type === "review") return d.sub === "moderation"
+    ? t(["Automatische Prüfung", d.reason])
+    : t(["Gemeldet", d.reason, d.ai_category ? `Einschätzung: ${SEC_CATEGORY[d.ai_category] || d.ai_category}` : ""]);
+  return "";
+}
+
+function secEventSide(e) {
+  const d = e.data || {};
+  if (e.type === "moderation") return d.account ? `<code>${escapeHTML(d.account)}</code>` : `<span class="muted">–</span>`;
+  if (e.type === "lock") return d.active ? `<span class="badge status-rejected">Aktiv</span>` : `<span class="badge status-none">Beendet</span>`;
+  return secBadge(e.type, d.status);
+}
+
+function renderSecEvents(data) {
+  const rows = data?.rows || [], total = Number(data?.total || 0), offset = Number(data?.offset || 0);
+  const sel = $("sec-app").value;
+  const apps = data?.apps || [];
+  $("sec-app").innerHTML = `<option value="">Alle Apps</option>` + [...new Set([...apps, ...(sel ? [sel] : [])])].sort((x, y) => secApp(x).localeCompare(secApp(y), "de")).map((a) => `<option value="${escapeAttr(a)}"${a === sel ? " selected" : ""}>${escapeHTML(secApp(a))}</option>`).join("");
+  const from = total ? offset + 1 : 0, to = offset + rows.length;
+  $("sec-content").innerHTML = rows.length ? `<div class="web-table sec-table"><div class="web-row web-head sec-ev"><span>Zeit</span><span>Art</span><span>App</span><span>Details</span><span>Konto / Status</span></div>` + rows.map((e) => `
+    <div class="web-row sec-ev">
+      <span class="sec-when">${e.type === "lock" ? "bis " : ""}${escapeHTML(secWhen(e.at))}</span>
+      <span class="sec-c-type"><span class="sec-type sec-type--${escapeAttr(e.type)}">${secIcon(SEC_TYPE_ICON[e.type] || "shield", 14)}${escapeHTML(SEC_TYPE[e.type] || e.type)}</span></span>
+      <span class="sec-c-app${e.app ? "" : " sec-none"}">${escapeHTML(secApp(e.app))}</span>
+      <span class="sec-detail">${secEventHtml(e)}</span>
+      <span class="sec-c-side">${secEventSide(e)}</span>
+    </div>`).join("") + `</div>
+    <div class="sec-pager"><span class="muted">${secNum(from)}–${secNum(to)} von ${secNum(total)}</span>
+      <button class="secondary small" id="sec-prev"${offset <= 0 ? " disabled" : ""}>Zurück</button>
+      <button class="secondary small" id="sec-next"${to >= total ? " disabled" : ""}>Weiter</button></div>`
+    : `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>Keine Ereignisse im gewählten Zeitraum.</p></div>`;
+  $("sec-prev")?.addEventListener("click", () => { sec.offset = Math.max(0, offset - SEC_PAGE); loadSecurity(); });
+  $("sec-next")?.addEventListener("click", () => { sec.offset = offset + SEC_PAGE; loadSecurity(); });
+}
+
+/* ---------- Sperren ---------- */
+function renderSecLocks(rows) {
+  sec.locks = rows;
+  $("sec-content").innerHTML = `<p class="muted sec-note">Gesperrte Schlüssel der Ratenbegrenzung. Schlüssel mit IP-Adresse, E-Mail oder Benutzername erscheinen nur gekürzt. Freigeben setzt den Zähler zurück und steht im Audit-Log.</p>` +
+    (rows.length ? `<div class="web-table sec-table"><div class="web-row web-head sec-lock"><span>Bereich</span><span>Schlüssel</span><span>Versuche</span><span>Gesperrt bis</span><span>Aktion</span></div>` + rows.map((l, i) => `
+      <div class="web-row sec-lock">
+        <span class="sec-c-area"><b>${escapeHTML(SEC_AREA[l.area] || l.area)}</b><br><small class="muted">${escapeHTML(l.scope)}</small></span>
+        <span class="sec-c-key">${escapeHTML(SEC_KEY_KIND[l.key_kind] || "Schlüssel")} <code>${escapeHTML(l.key)}</code></span>
+        <span class="sec-c-tries">${secNum(l.attempts)}<span class="sec-m"> Versuche</span></span>
+        <span class="sec-c-until"><span class="sec-m">bis </span>${escapeHTML(secWhen(l.until))}<br><small class="muted">${escapeHTML(secUntil(l.until))}</small></span>
+        <span class="sec-c-act"><button class="secondary small sec-release" data-lock="${i}">${secIcon("unlock", 14)} Freigeben</button></span>
+      </div>`).join("") + `</div>`
+    : `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>Zurzeit ist nichts gesperrt.</p></div>`);
+  $("sec-content").querySelectorAll("[data-lock]").forEach((b) => b.addEventListener("click", () => secOpenRelease(rows[Number(b.dataset.lock)])));
+}
+
+function secOpenRelease(lock) {
+  if (!lock) return;
+  sec.release = lock;
+  $("sec-dialog-text").textContent = `Bereich ${SEC_AREA[lock.area] || lock.area}, ${SEC_KEY_KIND[lock.key_kind] || "Schlüssel"} ${lock.key}. Gesperrt bis ${fmtDate(lock.until)} nach ${secNum(lock.attempts)} Versuchen. Nach dem Freigeben sind sofort wieder Versuche möglich.`;
+  $("sec-dialog-reason").value = "";
+  $("sec-dialog-error").classList.add("hidden");
+  $("sec-dialog-confirm").disabled = false;
+  $("sec-dialog").showModal();
+  $("sec-dialog-reason").focus();
+}
+
+$("sec-dialog-cancel").addEventListener("click", () => $("sec-dialog").close());
+$("sec-dialog-reason").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); $("sec-dialog-confirm").click(); } });
+$("sec-dialog-confirm").addEventListener("click", async () => {
+  const lock = sec.release;
+  if (!lock) return;
+  const button = $("sec-dialog-confirm");
+  button.disabled = true;
+  try {
+    const released = await rpc("admin_security_release_lock", { p_ref: lock.ref, p_reason: $("sec-dialog-reason").value.trim() || null });
+    $("sec-dialog").close();
+    secFlash(released ? "Sperre freigegeben. Der Vorgang steht im Audit-Log." : "Die Sperre war bereits abgelaufen.");
+    sec.audit = null;
+    loadSecurity({ quiet: true });
+  } catch (error) {
+    $("sec-dialog-error").textContent = missingFn(error) ? SEC_SETUP : error.message;
+    $("sec-dialog-error").classList.remove("hidden");
+    button.disabled = false;
+  }
+});
+
+/* ---------- Audit-Log (vorhandene Funktion admin_audit_log, Filter und Suche hier) ---------- */
+function secAuditDetails(a) {
+  const d = a.details || {};
+  if (a.action === "rate_limit_release") {
+    return [SEC_AREA[d.area] || d.area, SEC_KEY_KIND[d.key_kind], d.attempts != null ? `${secNum(d.attempts)} Versuche` : "", d.reason ? `Grund: ${d.reason}` : ""].filter(Boolean).join(" · ");
+  }
+  return Object.entries(d).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ");
+}
+
+function renderSecAudit() {
+  const all = sec.audit || [];
+  const actSel = $("sec-action").value;
+  const actions = [...new Set(all.map((a) => a.action))].sort((x, y) => (AUDIT_LABEL[x] || x).localeCompare(AUDIT_LABEL[y] || y, "de"));
+  $("sec-action").innerHTML = `<option value="">Alle Aktionen</option>` + actions.map((a) => `<option value="${escapeAttr(a)}"${a === actSel ? " selected" : ""}>${escapeHTML(AUDIT_LABEL[a] || a)}</option>`).join("");
+  const since = Date.now() - (Number($("sec-days").value) || 7) * 86400000;
+  const q = $("sec-search").value.trim().toLowerCase();
+  const rows = all.filter((a) => new Date(a.created_at).getTime() >= since && (!actSel || a.action === actSel)
+    && (!q || [AUDIT_LABEL[a.action] || a.action, a.admin_email, a.target_type, a.target_id, JSON.stringify(a.details || {})].join(" ").toLowerCase().includes(q)));
+  const pages = Math.max(1, Math.ceil(rows.length / SEC_PAGE));
+  sec.auditPage = Math.min(sec.auditPage, pages - 1);
+  const page = rows.slice(sec.auditPage * SEC_PAGE, (sec.auditPage + 1) * SEC_PAGE);
+  $("sec-content").innerHTML = (all.length >= 1000 ? `<p class="muted sec-note">Es werden die letzten 1.000 Einträge durchsucht.</p>` : "") +
+    (page.length ? `<div class="web-table sec-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + page.map((a) => `
+      <div class="web-row audit"><span>${escapeHTML(fmtDate(a.created_at))}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(SEC_TARGET[a.target_type] || a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(secAuditDetails(a))}</small></span></div>`).join("") + `</div>
+      <div class="sec-pager"><span class="muted">${secNum(sec.auditPage * SEC_PAGE + 1)}–${secNum(sec.auditPage * SEC_PAGE + page.length)} von ${secNum(rows.length)}</span>
+        <button class="secondary small" id="sec-aprev"${sec.auditPage <= 0 ? " disabled" : ""}>Zurück</button>
+        <button class="secondary small" id="sec-anext"${sec.auditPage >= pages - 1 ? " disabled" : ""}>Weiter</button></div>`
+      : `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>Keine Einträge für diese Auswahl.</p></div>`);
+  $("sec-aprev")?.addEventListener("click", () => { sec.auditPage -= 1; renderSecAudit(); });
+  $("sec-anext")?.addEventListener("click", () => { sec.auditPage += 1; renderSecAudit(); });
+}
+
+/* ---------- Bedienelemente ---------- */
+document.querySelectorAll("#sec-seg .seg-btn").forEach((b) => b.addEventListener("click", () => {
+  sec.view = b.dataset.sec;
+  $("sec-flash").classList.add("hidden");
+  sec.offset = 0;
+  sec.auditPage = 0;
+  loadSecurity();
+}));
+document.querySelectorAll("#sec-range .seg-btn").forEach((b) => b.addEventListener("click", () => {
+  sec.range = b.dataset.range;
+  secToolbar();
+  renderSecOverview();
+}));
+$("sec-refresh").addEventListener("click", () => { if (sec.view === "audit") sec.audit = null; loadSecurity({ quiet: true }); });
+["sec-type", "sec-app", "sec-days"].forEach((id) => $(id).addEventListener("change", () => {
+  sec.offset = 0;
+  sec.auditPage = 0;
+  if (sec.view === "audit") renderSecAudit(); else loadSecurity();
+}));
+$("sec-action").addEventListener("change", () => { sec.auditPage = 0; renderSecAudit(); });
+$("sec-search").addEventListener("input", () => { clearTimeout(sec.timer); sec.timer = setTimeout(() => { sec.auditPage = 0; renderSecAudit(); }, 200); });
+window.addEventListener("resize", () => {
+  clearTimeout(sec.resizeTimer);
+  sec.resizeTimer = setTimeout(() => { if (!$("security-view").classList.contains("hidden") && sec.view === "overview") renderSecChart(); }, 150);
+});
 
 boot();

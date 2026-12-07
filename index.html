@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <title>Haviko Admin</title>
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <link rel="stylesheet" href="./styles.css?v=5">
   <script src="./access.js?v=1"></script>
   <link rel="stylesheet" href="/haviko-app.css?v=1">
 </head>
@@ -50,6 +50,7 @@
         <button class="tab-button" data-tab="reports">Meldungen</button>
         <button class="tab-button" data-tab="websites">Websites</button>
         <button class="tab-button" data-tab="platform">Plattform</button>
+        <button class="tab-button" data-tab="security">Sicherheit<span id="sec-tab-dot" class="tab-dot hidden" aria-hidden="true"></span></button>
       </nav>
       <div class="topbar-actions">
         <span id="mfa-chip" class="mfa-chip hidden" title="Admin-Zugang mit Authenticator-App"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z M9 12l2 2 4-4"/></svg>2FA aktiv</span>
@@ -80,6 +81,7 @@
 
     <main class="main">
       <div id="list-view">
+        <div id="sec-home-hint" class="sec-alert sec-home hidden" role="status"></div>
         <div class="toolbar">
           <input id="search-input" type="search" placeholder="Suche nach Name, Kennung, E-Mail …">
           <select id="status-filter">
@@ -166,9 +168,59 @@
         <div id="pf-overview" class="web-overview"></div>
         <div id="pf-content"></div>
       </div>
+      <div id="security-view" class="hidden">
+        <div id="sec-alerts" class="sec-alerts"></div>
+        <div class="toolbar sec-toolbar">
+          <div class="segmented" id="sec-seg">
+            <button class="seg-btn active" data-sec="overview">Übersicht</button>
+            <button class="seg-btn" data-sec="events">Ereignisse</button>
+            <button class="seg-btn" data-sec="locks">Sperren</button>
+            <button class="seg-btn" data-sec="audit">Audit-Log</button>
+          </div>
+          <div class="segmented" id="sec-range" role="group" aria-label="Zeitraum">
+            <button class="seg-btn" data-range="d1">24 h</button>
+            <button class="seg-btn active" data-range="d7">7 Tage</button>
+            <button class="seg-btn" data-range="d30">30 Tage</button>
+          </div>
+          <button id="sec-refresh" class="secondary small sec-refresh">Aktualisieren</button>
+          <span id="sec-break" class="sec-break hidden" aria-hidden="true"></span>
+          <select id="sec-type" class="hidden" aria-label="Art">
+            <option value="">Alle Arten</option>
+            <option value="moderation">Prüf-KI</option>
+            <option value="lock">Sperren</option>
+            <option value="device">Gerätewechsel</option>
+            <option value="report">Meldungen</option>
+            <option value="review">Bewertungen</option>
+          </select>
+          <select id="sec-app" class="hidden" aria-label="App">
+            <option value="">Alle Apps</option>
+          </select>
+          <select id="sec-action" class="hidden" aria-label="Aktion">
+            <option value="">Alle Aktionen</option>
+          </select>
+          <input id="sec-search" class="hidden" type="search" placeholder="Suche nach Admin, Ziel, Details …">
+          <select id="sec-days" class="hidden" aria-label="Zeitraum">
+            <option value="1">24 Stunden</option>
+            <option value="7" selected>7 Tage</option>
+            <option value="30">30 Tage</option>
+            <option value="90">90 Tage</option>
+          </select>
+        </div>
+        <p id="sec-flash" class="sec-flash hidden" role="status"></p>
+        <div id="sec-error" class="form-error hidden"></div>
+        <div id="sec-content"></div>
+      </div>
     </main>
+
+    <dialog id="sec-dialog" class="mfa-dialog sec-dialog" aria-labelledby="sec-dialog-title">
+      <h2 id="sec-dialog-title">Sperre freigeben</h2>
+      <p id="sec-dialog-text" class="sec-dialog-text"></p>
+      <label class="field"><span>Grund (optional, steht im Audit-Log)</span><input id="sec-dialog-reason" maxlength="200" autocomplete="off" placeholder="z. B. Kunde hat sich beim Support gemeldet"></label>
+      <p class="form-error hidden" id="sec-dialog-error" role="alert"></p>
+      <div class="mfa-actions"><button type="button" class="secondary" id="sec-dialog-cancel">Abbrechen</button><button type="button" class="primary" id="sec-dialog-confirm">Freigeben</button></div>
+    </dialog>
   </div>
 
-  <script src="./app.js?v=5"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>
