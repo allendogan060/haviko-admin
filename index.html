@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <title>Haviko Admin</title>
-  <link rel="stylesheet" href="./styles.css?v=3">
+  <link rel="stylesheet" href="./styles.css?v=4">
   <script src="./access.js?v=1"></script>
   <link rel="stylesheet" href="/haviko-app.css?v=1">
 </head>
@@ -27,6 +27,16 @@
         <p class="form-error hidden" id="login-error" role="alert"></p>
         <button class="primary full" type="submit">Anmelden</button>
       </form>
+      <form id="mfa-form" class="hidden" autocomplete="off">
+        <p class="muted">Gib den 6-stelligen Code aus deiner Authenticator-App ein.</p>
+        <label class="field">
+          <span>Code</span>
+          <input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+        </label>
+        <p class="form-error hidden" id="mfa-error" role="alert"></p>
+        <button class="primary full" type="submit">Bestätigen</button>
+        <button class="secondary full mfa-cancel" id="mfa-cancel" type="button">Abbrechen</button>
+      </form>
     </div>
   </div>
 
@@ -42,10 +52,31 @@
         <button class="tab-button" data-tab="platform">Plattform</button>
       </nav>
       <div class="topbar-actions">
+        <span id="mfa-chip" class="mfa-chip hidden" title="Admin-Zugang mit Authenticator-App"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z M9 12l2 2 4-4"/></svg>2FA aktiv</span>
         <span id="admin-email" class="muted"></span>
         <button id="signout-button" class="secondary small">Abmelden</button>
       </div>
     </header>
+
+    <div id="mfa-banner" class="mfa-banner hidden">
+      <span class="mfa-banner-ic"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg></span>
+      <div class="mfa-banner-t"><b>Admin-Zugang zusätzlich absichern</b><span>Richte eine Authenticator-App ein. Danach fragt der Admin-Zugang bei jeder Anmeldung nach einem Code.</span></div>
+      <button id="mfa-setup-open" class="primary small" type="button">Einrichten</button>
+    </div>
+
+    <dialog id="mfa-dialog" class="mfa-dialog" aria-labelledby="mfa-dialog-title">
+      <h2 id="mfa-dialog-title">Authenticator-App einrichten</h2>
+      <ol class="mfa-steps">
+        <li>Öffne eine Authenticator-App, zum Beispiel Apple Passwörter, Google Authenticator, Microsoft Authenticator oder 1Password.</li>
+        <li>Scanne den QR-Code oder gib den Schlüssel ein.</li>
+        <li>Gib den 6-stelligen Code aus der App ein.</li>
+      </ol>
+      <div class="mfa-qr"><span class="mfa-qr-load" id="mfa-qr-load">Wird vorbereitet …</span><img id="mfa-qr" class="hidden" alt="QR-Code für die Authenticator-App" width="184" height="184"></div>
+      <div class="mfa-secret"><span>Schlüssel</span><code id="mfa-secret">…</code><button type="button" class="secondary small" id="mfa-copy" disabled>Kopieren</button></div>
+      <label class="field"><span>Code aus der App</span><input id="mfa-setup-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+      <p class="form-error hidden" id="mfa-setup-error" role="alert"></p>
+      <div class="mfa-actions"><button type="button" class="secondary" id="mfa-setup-cancel">Abbrechen</button><button type="button" class="primary" id="mfa-setup-verify" disabled>Aktivieren</button></div>
+    </dialog>
 
     <main class="main">
       <div id="list-view">
@@ -138,6 +169,6 @@
     </main>
   </div>
 
-  <script src="./app.js?v=4"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>

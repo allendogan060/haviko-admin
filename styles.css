@@ -216,3 +216,24 @@ button.confirm { background: var(--action-soft); color: var(--action); }
 .pf-ovr-row{display:flex;gap:12px;align-items:center;font-size:13.5px;padding:4px 0}
 .pf-ovr-row code{font-size:12px;color:#63706c}
 .pf-ovr-add{box-shadow:none;background:none;padding:8px 0 0;margin:0}
+
+/* Zwei-Faktor für den Admin-Zugang */
+.mfa-cancel{margin-top:8px}
+.mfa-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;background:var(--action-soft);color:var(--action);font-weight:700;font-size:12px}
+.mfa-banner{display:flex;align-items:center;gap:14px;margin:16px 22px 0;padding:14px 16px;border:1px solid #cfe7df;background:linear-gradient(135deg,#f3fbf8,#e4f4ef);border-radius:14px}
+.mfa-banner-ic{width:40px;height:40px;border-radius:12px;background:#fff;color:var(--action);display:grid;place-items:center;flex:none;border:1px solid #cfe7df}
+.mfa-banner-t{flex:1;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.mfa-banner-t b{font-size:14px;color:var(--forest)}
+.mfa-banner-t span{color:var(--muted)}
+.mfa-dialog{width:min(440px,calc(100vw - 32px));border:1px solid var(--line);border-radius:18px;padding:24px;color:var(--ink);box-shadow:0 24px 60px rgba(13,74,60,.18)}
+.mfa-dialog::backdrop{background:rgba(13,34,30,.35)}
+.mfa-dialog h2{margin:0 0 10px;font-size:19px;color:var(--forest)}
+.mfa-steps{margin:0 0 16px;padding-left:20px;font-size:13px;color:var(--muted);display:grid;gap:4px}
+.mfa-qr{display:grid;place-items:center;height:204px;margin:0 auto 14px;width:204px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.mfa-qr img{width:184px;height:184px}
+.mfa-qr-load{font-size:13px;color:var(--muted)}
+.mfa-secret{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding:10px 12px;background:var(--page);border-radius:10px;font-size:12px}
+.mfa-secret span{color:var(--muted);font-weight:600}
+.mfa-secret code{flex:1;font-size:13px;letter-spacing:.04em;word-break:break-all}
+.mfa-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+@media (max-width:640px){.mfa-banner{flex-wrap:wrap;margin:12px 12px 0}.mfa-banner button{width:100%}}

@@ -135,6 +135,11 @@ async function boot() {
   const stored = readStoredSession();
   if (stored) {
     app.session = stored;
+    if (tokenClaims().aal !== "aal2") {
+      if (!(await mfaGate())) return;
+    } else {
+      refreshMfaUi();
+    }
     // Show the app immediately on a stored session rather than waiting on
     // the network - a valid session shouldn't flash back to the login
     // screen just because the first data fetch is slow. Only an actual
@@ -908,11 +913,17 @@ $("login-form").addEventListener("submit", async (event) => {
   }
   submitButton.disabled = false;
   submitButton.textContent = originalLabel;
-  // The login itself already succeeded and the session is valid at this
-  // point - show the app right away. A hiccup in the follow-up restaurant
-  // fetch is not a login failure and must never throw away a good session
-  // (that was the "works maybe every 10th try" bug: any transient error
-  // here used to wipe the session and bounce back to the password form).
+  $("login-password").value = "";
+  if (!(await mfaGate())) return;
+  await showAppAfterLogin();
+});
+
+// The login itself already succeeded and the session is valid at this
+// point - show the app right away. A hiccup in the follow-up restaurant
+// fetch is not a login failure and must never throw away a good session
+// (that was the "works maybe every 10th try" bug: any transient error
+// here used to wipe the session and bounce back to the password form).
+async function showAppAfterLogin() {
   $("admin-email").textContent = app.session.user?.email || "";
   showScreen(true);
   try {
@@ -921,10 +932,249 @@ $("login-form").addEventListener("submit", async (event) => {
     $("list-error").textContent = error.message;
     $("list-error").classList.remove("hidden");
   }
+}
+
+/* ---------- Zwei-Faktor für den Admin-Zugang (A-04, Vorbereitung) ----------
+   Einrichtung und Abfrage über Supabase MFA (TOTP). Die Seite fragt den Code ab, sobald eine
+   Authenticator-App eingerichtet ist. Verbindlich wird es erst, wenn die Datenbank für Admin-Funktionen
+   aal2 verlangt (eigene Migration, nur nach Allens Freigabe). */
+const mfa = { factorId: null, enrollId: null };
+
+function tokenClaims() {
+  try {
+    const part = (app.session?.access_token || "").split(".")[1] || "";
+    const bin = atob(part.replace(/-/g, "+").replace(/_/g, "/"));
+    return JSON.parse(decodeURIComponent(Array.from(bin, (c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("")));
+  } catch { return {}; }
+}
+
+async function authApi(path, method = "GET", body) {
+  let response;
+  try {
+    response = await authFetch(`/auth/v1/${path}`, { method, body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    throw apiError("Netzwerkfehler. Bitte erneut versuchen.", 0);
+  }
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch {}
+  if (!response.ok) {
+    const error = apiError(data?.msg || data?.message || data?.error_description || "Anfrage fehlgeschlagen.", response.status);
+    error.code = data?.error_code || data?.code || "";
+    throw error;
+  }
+  return data;
+}
+
+async function mfaStatus() {
+  const user = await authApi("user");
+  const totp = (user?.factors || []).filter((f) => f.factor_type === "totp");
+  return {
+    aal: tokenClaims().aal || "aal1",
+    verified: totp.find((f) => f.status === "verified") || null,
+    unverified: totp.filter((f) => f.status !== "verified"),
+  };
+}
+
+function mfaErrorText(error) {
+  if (error.status === 0) return "Netzwerkfehler. Bitte erneut versuchen.";
+  if (error.code === "mfa_verification_failed" || /invalid totp/i.test(error.message)) return "Der Code stimmt nicht. Bitte den aktuellen Code aus der App eingeben.";
+  if (error.code === "mfa_challenge_expired") return "Der Code ist abgelaufen. Bitte den neuen Code aus der App eingeben.";
+  if (/not_enabled/.test(error.code || "")) return "Authenticator-Apps sind im Supabase-Projekt ausgeschaltet (Authentication > Multi-Factor).";
+  if (error.status === 429 || /rate_limit/.test(error.code || "")) return "Zu viele Versuche. Bitte kurz warten.";
+  return error.message || "Das hat nicht geklappt.";
+}
+
+function readCode(input) {
+  const code = input.value.replace(/\s/g, "");
+  return /^\d{6}$/.test(code) ? code : null;
+}
+
+async function mfaVerify(factorId, code) {
+  const challenge = await authApi(`factors/${encodeURIComponent(factorId)}/challenge`, "POST", {});
+  const data = await authApi(`factors/${encodeURIComponent(factorId)}/verify`, "POST", { challenge_id: challenge.id, code });
+  data.expires_at = Math.floor(Date.now() / 1000) + Number(data.expires_in || 3600);
+  if (!data.user && app.session?.user) data.user = app.session.user;
+  saveSession(data);
+}
+
+function updateMfaUi(status) {
+  const active = Boolean(status?.verified);
+  $("mfa-chip").classList.toggle("hidden", !active);
+  $("mfa-banner").classList.toggle("hidden", active || !status);
+}
+
+function refreshMfaUi() {
+  mfaStatus().then(updateMfaUi).catch(() => {});
+}
+
+// true: App darf angezeigt werden. Ist eine Authenticator-App eingerichtet, kommt erst die Code-Abfrage.
+// Bei Netzwerkfehlern geht es weiter: Die eigentliche Sperre ist serverseitig (aal2), die Seite ist nur die Oberfläche dafür.
+async function mfaGate() {
+  let status;
+  try {
+    status = await mfaStatus();
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      clearSession();
+      showScreen(false);
+      return false;
+    }
+    updateMfaUi(null);
+    return true;
+  }
+  mfa.factorId = status.verified?.id || null;
+  if (status.verified && status.aal !== "aal2") {
+    showMfaForm();
+    return false;
+  }
+  updateMfaUi(status);
+  return true;
+}
+
+function showMfaForm(message = "") {
+  showScreen(false);
+  $("login-form").classList.add("hidden");
+  $("mfa-form").classList.remove("hidden");
+  $("mfa-error").textContent = message;
+  $("mfa-error").classList.toggle("hidden", !message);
+  $("mfa-code").value = "";
+  $("mfa-code").focus();
+}
+
+function hideMfaForm() {
+  $("mfa-form").classList.add("hidden");
+  $("login-form").classList.remove("hidden");
+}
+
+$("mfa-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const code = readCode($("mfa-code"));
+  if (!code) {
+    $("mfa-error").textContent = "Bitte die 6 Ziffern aus der App eingeben.";
+    $("mfa-error").classList.remove("hidden");
+    return;
+  }
+  const button = event.target.querySelector('button[type="submit"]');
+  button.disabled = true;
+  $("mfa-error").classList.add("hidden");
+  try {
+    await mfaVerify(mfa.factorId, code);
+  } catch (error) {
+    $("mfa-error").textContent = mfaErrorText(error);
+    $("mfa-error").classList.remove("hidden");
+    $("mfa-code").select();
+    button.disabled = false;
+    return;
+  }
+  button.disabled = false;
+  hideMfaForm();
+  updateMfaUi({ verified: { id: mfa.factorId } });
+  await showAppAfterLogin();
+});
+
+$("mfa-cancel").addEventListener("click", () => {
+  clearSession();
+  hideMfaForm();
+  showScreen(false);
+});
+
+function setupError(message) {
+  $("mfa-setup-error").textContent = message;
+  $("mfa-setup-error").classList.toggle("hidden", !message);
+}
+
+async function openMfaSetup() {
+  const dialog = $("mfa-dialog");
+  mfa.enrollId = null;
+  $("mfa-qr").classList.add("hidden");
+  $("mfa-qr").removeAttribute("src");
+  $("mfa-qr-load").classList.remove("hidden");
+  $("mfa-qr-load").textContent = "Wird vorbereitet …";
+  $("mfa-secret").textContent = "…";
+  $("mfa-copy").disabled = true;
+  $("mfa-setup-verify").disabled = true;
+  $("mfa-setup-code").value = "";
+  setupError("");
+  dialog.showModal();
+  try {
+    const status = await mfaStatus();
+    if (status.verified) {
+      dialog.close();
+      updateMfaUi(status);
+      return;
+    }
+    // Abgebrochene Einrichtungen vorher entfernen, sonst lehnt Supabase eine neue ab.
+    for (const factor of status.unverified) {
+      try { await authApi(`factors/${encodeURIComponent(factor.id)}`, "DELETE"); } catch {}
+    }
+    const stamp = new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+    const data = await authApi("factors", "POST", { factor_type: "totp", friendly_name: `HAVIKO Admin ${stamp}`, issuer: "HAVIKO Admin" });
+    mfa.enrollId = data.id;
+    $("mfa-qr").src = data.totp.qr_code;
+    $("mfa-qr").classList.remove("hidden");
+    $("mfa-qr-load").classList.add("hidden");
+    $("mfa-secret").textContent = String(data.totp.secret || "").replace(/(.{4})/g, "$1 ").trim();
+    $("mfa-copy").disabled = false;
+    $("mfa-setup-verify").disabled = false;
+    $("mfa-setup-code").focus();
+  } catch (error) {
+    $("mfa-qr-load").textContent = "Nicht verfügbar";
+    setupError(`Die Einrichtung konnte nicht starten. ${mfaErrorText(error)}`);
+  }
+}
+
+async function cancelMfaSetup() {
+  const pending = mfa.enrollId;
+  mfa.enrollId = null;
+  if (pending) {
+    try { await authApi(`factors/${encodeURIComponent(pending)}`, "DELETE"); } catch {}
+  }
+}
+
+$("mfa-setup-open").addEventListener("click", openMfaSetup);
+$("mfa-setup-cancel").addEventListener("click", () => {
+  cancelMfaSetup();
+  $("mfa-dialog").close();
+});
+$("mfa-dialog").addEventListener("close", cancelMfaSetup);
+$("mfa-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("mfa-secret").textContent.replace(/\s/g, ""));
+    $("mfa-copy").textContent = "Kopiert";
+    setTimeout(() => { $("mfa-copy").textContent = "Kopieren"; }, 1500);
+  } catch {}
+});
+$("mfa-setup-code").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    $("mfa-setup-verify").click();
+  }
+});
+$("mfa-setup-verify").addEventListener("click", async () => {
+  const code = readCode($("mfa-setup-code"));
+  if (!code) return setupError("Bitte die 6 Ziffern aus der App eingeben.");
+  if (!mfa.enrollId) return;
+  const button = $("mfa-setup-verify");
+  button.disabled = true;
+  setupError("");
+  try {
+    await mfaVerify(mfa.enrollId, code);
+  } catch (error) {
+    setupError(mfaErrorText(error));
+    button.disabled = false;
+    $("mfa-setup-code").select();
+    return;
+  }
+  mfa.factorId = mfa.enrollId;
+  mfa.enrollId = null;
+  $("mfa-dialog").close();
+  updateMfaUi({ verified: { id: mfa.factorId } });
 });
 
 $("signout-button").addEventListener("click", () => {
   clearSession();
+  updateMfaUi(null);
   showScreen(false);
 });
 
