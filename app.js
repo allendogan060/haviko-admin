@@ -1090,7 +1090,9 @@ function renderWebFlags(rows) {
   $("web-content").querySelectorAll("[data-limit]").forEach((el) => el.addEventListener("change", () => { const [p, f] = el.dataset.limit.split("|"); save(p, f); }));
 }
 
-const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website entsperrt", domain_remove: "Domain entfernt", plan_feature_set: "Feature Flag geändert" };
+const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website entsperrt", domain_remove: "Domain entfernt", plan_feature_set: "Feature Flag geändert",
+  haviko_product_status: "Produktstatus geändert", haviko_product_upsert: "Produkt gespeichert", haviko_grant: "Zugang vergeben", haviko_revoke: "Zugang entzogen",
+  haviko_flag_set: "Plattform-Flag geändert", haviko_flag_override: "Flag-Einzelregel geändert", haviko_user_lookup: "Konto gesucht" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
