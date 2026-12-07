@@ -11,16 +11,16 @@ const app = {
 
 function saveSession(session) {
   app.session = session;
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch {}
 }
 
 function readStoredSession() {
-  try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; }
+  try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null"); } catch { return null; }
 }
 
 function clearSession() {
   app.session = null;
-  try { localStorage.removeItem(SESSION_KEY); } catch {}
+  try { sessionStorage.removeItem(SESSION_KEY); } catch {}
 }
 
 async function authFetch(path, options = {}) {
@@ -787,6 +787,7 @@ function showTab(tab) {
   $("submissions-view").classList.toggle("hidden", tab !== "submissions");
   $("reports-view").classList.toggle("hidden", tab !== "reports");
   $("websites-view").classList.toggle("hidden", tab !== "websites");
+  $("platform-view").classList.toggle("hidden", tab !== "platform");
   document.querySelectorAll(".tab-button").forEach((button) => {
     button.classList.toggle("active", button.dataset.tab === tab);
   });
@@ -794,6 +795,7 @@ function showTab(tab) {
   if (tab === "submissions") loadSubmissions();
   if (tab === "reports") loadReports();
   if (tab === "websites") loadWebsites();
+  if (tab === "platform") loadPlatform();
 }
 
 document.querySelectorAll(".tab-button").forEach((button) => {
@@ -1098,5 +1100,230 @@ document.querySelectorAll("#web-seg .seg-btn").forEach((b) => b.addEventListener
 $("web-refresh").addEventListener("click", () => loadWebsites());
 $("web-status").addEventListener("change", () => loadWebsites());
 $("web-search").addEventListener("input", () => { clearTimeout(webState.timer); webState.timer = setTimeout(loadWebsites, 300); });
+
+// --- Plattform (Produktregister, Pakete, Zugänge, Feature Flags) ---
+// Daten aus haviko_products/haviko_packages (RLS: Super-Admin sieht auch versteckte) und den admin_haviko_*-Funktionen.
+// Zugänge-Suche und Flag-Liste brauchen die Migration haviko_admin_platform_2026_12_07 (Freigabe durch Allen).
+const pf = { view: "products", products: [], packages: [], links: [], user: null, timer: null };
+const PF_STATUS = { live: "Verfügbar", beta: "Beta", soon: "Kommt bald", hidden: "Versteckt" };
+const PF_BADGE = { live: "approved", beta: "none", soon: "pending", hidden: "rejected" };
+const PF_SOURCE = { free: "Kostenlos", package: "Paket", subscription: "Abo", single: "Einzelkauf", admin: "Admin", promo: "Aktion" };
+const PF_MIGRATION = "Diese Ansicht braucht die Datenbank-Erweiterung „haviko_admin_platform_2026_12_07“. Sie ist vorbereitet und getestet und wartet auf Allens Freigabe.";
+const missingFn = (e) => e && (e.status === 404 || /Could not find the function|PGRST202/i.test(e.message));
+
+async function rest(path) {
+  const r = await authFetch(`/rest/v1/${path}`, { method: "GET" });
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!r.ok) throw apiError(data?.message || "Anfrage fehlgeschlagen.", r.status);
+  return data;
+}
+
+async function loadPlatform() {
+  const v = pf.view;
+  $("pf-error").classList.add("hidden");
+  $("pf-search").classList.toggle("hidden", v !== "products");
+  $("pf-status").classList.toggle("hidden", v !== "products");
+  document.querySelectorAll("#pf-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.pf === v));
+  try {
+    [pf.products, pf.packages, pf.links] = await Promise.all([
+      rest("haviko_products?select=key,name,host,category,icon,status,phase,free_access,access_model,sort_order,updated_at&order=sort_order.asc,key.asc"),
+      rest("haviko_packages?select=key,name,host,status,sort_order&order=sort_order.asc"),
+      rest("haviko_package_products?select=package_key,product_key,in_free_tier")
+    ]);
+    const c = (st) => pf.products.filter((p) => p.status === st).length;
+    $("pf-overview").innerHTML = [
+      ["Produkte", pf.products.length, `${c("live")} verfügbar · ${c("beta")} Beta`],
+      ["Kommt bald", c("soon"), `${c("hidden")} versteckt`],
+      ["Kostenlos", pf.products.filter((p) => p.free_access).length, "mit freiem Zugang"],
+      ["Pakete", pf.packages.length, `${pf.links.length} Zuordnungen`]
+    ].map(([t, n, sub]) => `<div class="web-stat"><span>${escapeHTML(t)}</span><b>${escapeHTML(String(n))}</b><small>${escapeHTML(sub)}</small></div>`).join("");
+    if (v === "products") renderPfProducts();
+    if (v === "packages") renderPfPackages();
+    if (v === "access") renderPfAccess();
+    if (v === "flags") await renderPfFlags();
+  } catch (error) {
+    $("pf-error").textContent = missingFn(error) ? PF_MIGRATION : error.message;
+    $("pf-error").classList.remove("hidden");
+  }
+}
+
+function pfPackagesOf(key) {
+  return pf.links.filter((l) => l.product_key === key).map((l) => pf.packages.find((p) => p.key === l.package_key)?.name || l.package_key);
+}
+
+function renderPfProducts() {
+  const q = $("pf-search").value.trim().toLowerCase(), st = $("pf-status").value;
+  const rows = pf.products.filter((p) => (!st || p.status === st) && (!q || `${p.key} ${p.name} ${p.host || ""} ${p.category}`.toLowerCase().includes(q)));
+  $("pf-content").innerHTML = `<p class="muted">Statusänderungen gelten sofort für Zugänge und Auswertungen und stehen im Audit-Log. Hinweis: Studio und die App-Seiten lesen den Status noch aus <code>products.js</code>; nach einer Änderung hier bitte auch dort anpassen (oder mir Bescheid geben).</p>` +
+    (rows.length ? `<div class="web-table pf"><div class="web-row web-head pf-prod"><span>Produkt</span><span>Bereich</span><span>Phase</span><span>Zugang</span><span>Pakete</span><span>Status</span></div>` + rows.map((p) => `
+    <div class="web-row pf-prod">
+      <span><b>${escapeHTML(p.name)}</b> <small class="muted">${escapeHTML(p.key)}</small>${p.host ? `<br><a href="https://${escapeAttr(p.host)}/" target="_blank" rel="noopener">${escapeHTML(p.host)}</a>` : ""}</span>
+      <span>${escapeHTML(p.category)}</span>
+      <span>${p.phase ?? "–"}</span>
+      <span>${p.access_model === "restaurant" ? "Restaurant" : "Konto"}${p.free_access ? `<br><small class="muted">kostenlos</small>` : ""}</span>
+      <span><small>${escapeHTML(pfPackagesOf(p.key).join(", ") || "–")}</small></span>
+      <span><select class="pf-select" data-pstatus="${escapeAttr(p.key)}" aria-label="Status von ${escapeAttr(p.name)}">${Object.entries(PF_STATUS).map(([k, t]) => `<option value="${k}"${k === p.status ? " selected" : ""}>${t}</option>`).join("")}</select></span>
+    </div>`).join("") + `</div>` : `<p class="muted">Keine Produkte gefunden.</p>`);
+  $("pf-content").querySelectorAll("[data-pstatus]").forEach((el) => el.addEventListener("change", async () => {
+    const p = pf.products.find((x) => x.key === el.dataset.pstatus);
+    if (!confirm(`${p.name}: Status von „${PF_STATUS[p.status]}“ auf „${PF_STATUS[el.value]}“ ändern?`)) { el.value = p.status; return; }
+    try { await rpc("admin_haviko_set_product_status", { p_key: p.key, p_status: el.value }); p.status = el.value; loadPlatform(); }
+    catch (e) { alert(e.message); el.value = p.status; }
+  }));
+}
+
+function renderPfPackages() {
+  $("pf-content").innerHTML = pf.packages.map((pk) => {
+    const apps = pf.links.filter((l) => l.package_key === pk.key).map((l) => ({ ...l, p: pf.products.find((x) => x.key === l.product_key) })).filter((x) => x.p);
+    return `<div class="pf-pack"><div class="pf-pack-head"><b>${escapeHTML(pk.name)}</b> <small class="muted">${escapeHTML(pk.host || pk.key)}</small> <span class="badge status-${PF_BADGE[pk.status]}">${PF_STATUS[pk.status]}</span>
+        <small class="muted">${apps.filter((a) => a.p.status === "live").length} von ${apps.length} Apps verfügbar</small></div>
+      <div class="pf-chips">${apps.map((a) => `<span class="pf-chip pf-${a.p.status}">${escapeHTML(a.p.name)}${a.in_free_tier ? ` <small>frei</small>` : ""}</span>`).join("")}</div></div>`;
+  }).join("") || `<p class="muted">Keine Pakete.</p>`;
+}
+
+function renderPfAccess() {
+  const accountProducts = pf.products.filter((p) => p.access_model === "account");
+  $("pf-content").innerHTML = `<div class="pf-access">
+    <form id="pf-find" class="pf-find"><input id="pf-query" type="search" placeholder="Exakte E-Mail, HAVIKO ID (HV-…) oder Konto-ID" autocomplete="off" required>
+      <button class="primary small" type="submit">Konto suchen</button></form>
+    <p class="muted">Gesucht wird nur exakt (keine Teilsuche). Jede Suche steht im Audit-Log.</p>
+    <div id="pf-user"></div>
+    <h3 class="pf-h">Zuletzt vergebene Zugänge</h3><div id="pf-recent"><p class="muted">Lädt …</p></div></div>`;
+  $("pf-find").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = $("pf-query").value.trim();
+    try {
+      let users;
+      try { users = await rpc("admin_haviko_find_user", { p_query: q }); }
+      catch (err) {
+        if (missingFn(err) && /^[0-9a-f-]{36}$/i.test(q)) users = [{ user_id: q, email: null, haviko_id: null, display_name: null }];
+        else throw err;
+      }
+      if (!users?.length) { $("pf-user").innerHTML = `<p class="muted">Kein Konto gefunden.</p>`; return; }
+      pf.user = users[0];
+      renderPfUser(accountProducts);
+    } catch (err) { $("pf-user").innerHTML = `<p class="form-error">${escapeHTML(missingFn(err) ? PF_MIGRATION + " Bis dahin geht nur die Konto-ID." : err.message)}</p>`; }
+  });
+  rpc("admin_haviko_recent_entitlements", { p_limit: 50 }).then((rows) => {
+    $("pf-recent").innerHTML = rows?.length ? pfEntTable(rows, true) : `<p class="muted">Noch keine Zugänge vergeben.</p>`;
+    pfBindRevoke($("pf-recent"));
+  }).catch((err) => { $("pf-recent").innerHTML = `<p class="muted">${escapeHTML(missingFn(err) ? PF_MIGRATION : err.message)}</p>`; });
+}
+
+function pfEntTable(rows, withUser) {
+  const name = (r) => r.product_key ? (pf.products.find((p) => p.key === r.product_key)?.name || r.product_key) : `Paket ${pf.packages.find((p) => p.key === r.package_key)?.name || r.package_key}`;
+  return `<div class="web-table"><div class="web-row web-head pf-ent${withUser ? " u" : ""}">${withUser ? "<span>Konto</span>" : ""}<span>Zugang</span><span>Quelle</span><span>Gültig bis</span><span>Notiz</span><span>Status</span></div>` + rows.map((r) => `
+    <div class="web-row pf-ent${withUser ? " u" : ""}">${withUser ? `<span><small>${escapeHTML(r.email || r.user_id)}</small></span>` : ""}
+      <span><b>${escapeHTML(name(r))}</b><br><small class="muted">${r.tier === "free" ? "Kostenlose Stufe" : "Voll"}</small></span>
+      <span>${escapeHTML(PF_SOURCE[r.source] || r.source)}</span>
+      <span>${r.valid_until ? fmtDate(r.valid_until) : "unbegrenzt"}</span>
+      <span><small>${escapeHTML(r.note || "")}</small></span>
+      <span>${r.revoked_at ? `<span class="badge status-rejected">Entzogen</span>` : `<button class="danger small" data-revoke="${escapeAttr(r.id)}">Entziehen</button>`}</span>
+    </div>`).join("") + `</div>`;
+}
+
+function pfBindRevoke(scope) {
+  scope.querySelectorAll("[data-revoke]").forEach((b) => b.addEventListener("click", async () => {
+    const note = prompt("Zugang entziehen. Grund (bleibt im Audit-Log):");
+    if (note === null) return;
+    try { await rpc("admin_haviko_revoke", { p_entitlement_id: b.dataset.revoke, p_note: note.trim() || null }); if (pf.user) renderPfUser(); else renderPfAccess(); }
+    catch (e) { alert(e.message); }
+  }));
+}
+
+async function renderPfUser(accountProducts = pf.products.filter((p) => p.access_model === "account")) {
+  const u = pf.user;
+  $("pf-user").innerHTML = `<div class="pf-usercard"><div><b>${escapeHTML(u.display_name || u.email || "Konto")}</b><br><small class="muted">${escapeHTML([u.email, u.haviko_id, u.user_id].filter(Boolean).join(" · "))}</small>${u.created_at ? `<br><small class="muted">Seit ${fmtDate(u.created_at)}${u.last_sign_in_at ? ` · zuletzt angemeldet ${fmtDate(u.last_sign_in_at)}` : ""}</small>` : ""}</div></div>
+    <form id="pf-grant" class="pf-grant">
+      <label>Zugang<select id="pf-g-what" required><optgroup label="Produkte">${accountProducts.map((p) => `<option value="p:${escapeAttr(p.key)}">${escapeHTML(p.name)}</option>`).join("")}</optgroup><optgroup label="Pakete">${pf.packages.map((p) => `<option value="k:${escapeAttr(p.key)}">${escapeHTML(p.name)}</option>`).join("")}</optgroup></select></label>
+      <label>Stufe<select id="pf-g-tier"><option value="full">Voll</option><option value="free">Kostenlose Stufe</option></select></label>
+      <label>Gültig bis<input id="pf-g-until" type="date"></label>
+      <label class="grow">Notiz<input id="pf-g-note" maxlength="200" placeholder="z. B. Testzugang, Support-Fall"></label>
+      <button class="primary small" type="submit">Zugang geben</button>
+    </form><div id="pf-ents"><p class="muted">Lädt …</p></div>`;
+  $("pf-grant").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const [kind, key] = $("pf-g-what").value.split(":");
+    const until = $("pf-g-until").value ? new Date(`${$("pf-g-until").value}T23:59:59`).toISOString() : null;
+    const label = $("pf-g-what").selectedOptions[0].textContent;
+    if (!confirm(`${label} für ${u.email || u.user_id} freigeben${until ? ` bis ${$("pf-g-until").value}` : " (unbegrenzt)"}?`)) return;
+    try {
+      await rpc("admin_haviko_grant", { p_user_id: u.user_id, p_product_key: kind === "p" ? key : null, p_package_key: kind === "k" ? key : null, p_tier: $("pf-g-tier").value, p_valid_until: until, p_note: $("pf-g-note").value.trim() || null });
+      renderPfUser(accountProducts);
+    } catch (err) { alert(err.message); }
+  });
+  try {
+    const rows = await rpc("admin_haviko_entitlements", { p_user_id: u.user_id });
+    $("pf-ents").innerHTML = rows?.length ? pfEntTable(rows, false) : `<p class="muted">Dieses Konto hat noch keine vergebenen Zugänge. Kostenlose Apps sind ohnehin für alle offen.</p>`;
+    pfBindRevoke($("pf-ents"));
+  } catch (err) { $("pf-ents").innerHTML = `<p class="form-error">${escapeHTML(err.message)}</p>`; }
+}
+
+async function renderPfFlags() {
+  $("pf-content").innerHTML = `<form id="pf-newflag" class="pf-grant">
+      <label>Schlüssel<input id="pf-f-key" required pattern="[a-z][a-z0-9_.\\-]{1,59}" placeholder="z. B. studio.neue_startseite"></label>
+      <label class="grow">Beschreibung<input id="pf-f-desc" maxlength="300"></label>
+      <label>Länder<input id="pf-f-cc" placeholder="leer = alle, z. B. DE, AT"></label>
+      <label class="pf-inline"><input id="pf-f-on" type="checkbox"> an</label>
+      <button class="primary small" type="submit">Flag speichern</button></form>
+    <div id="pf-flaglist"><p class="muted">Lädt …</p></div>`;
+  const parseCc = (v) => v.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+  $("pf-newflag").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cc = parseCc($("pf-f-cc").value);
+    if (cc.some((c) => !/^[A-Z]{2}$/.test(c))) { alert("Länder bitte als zweistellige Codes, z. B. DE, AT, CH."); return; }
+    try { await rpc("admin_haviko_set_flag", { p_key: $("pf-f-key").value.trim(), p_enabled: $("pf-f-on").checked, p_countries: cc, p_description: $("pf-f-desc").value.trim() || null }); renderPfFlags(); }
+    catch (err) { alert(err.message); }
+  });
+  try {
+    const flags = await rpc("admin_haviko_flags");
+    $("pf-flaglist").innerHTML = flags?.length ? `<div class="web-table"><div class="web-row web-head pf-flag"><span>Flag</span><span>Länder</span><span>Einzelregeln</span><span>Geändert</span><span>An</span></div>` + flags.map((f) => `
+      <div class="web-row pf-flag"><span><b>${escapeHTML(f.key)}</b>${f.description ? `<br><small class="muted">${escapeHTML(f.description)}</small>` : ""}</span>
+        <span>${escapeHTML(f.countries?.length ? f.countries.join(", ") : "alle")}</span>
+        <span><button class="secondary small" data-ovr="${escapeAttr(f.key)}">${f.overrides} anzeigen</button></span>
+        <span>${fmtDate(f.updated_at)}</span>
+        <span><label class="flag"><input type="checkbox" data-fon="${escapeAttr(f.key)}" ${f.enabled ? "checked" : ""} aria-label="${escapeAttr(f.key)} an"></label></span></div>
+      <div class="pf-ovr hidden" id="ovr-${escapeAttr(f.key)}"></div>`).join("") + `</div>` : `<p class="muted">Noch keine Flags angelegt.</p>`;
+    $("pf-flaglist").querySelectorAll("[data-fon]").forEach((el) => el.addEventListener("change", async () => {
+      const f = flags.find((x) => x.key === el.dataset.fon);
+      if (!confirm(`Flag ${f.key} ${el.checked ? "einschalten" : "ausschalten"}?`)) { el.checked = !el.checked; return; }
+      try { await rpc("admin_haviko_set_flag", { p_key: f.key, p_enabled: el.checked, p_countries: f.countries || [], p_description: f.description || null }); }
+      catch (err) { alert(err.message); el.checked = !el.checked; }
+    }));
+    $("pf-flaglist").querySelectorAll("[data-ovr]").forEach((b) => b.addEventListener("click", () => pfOverrides(b.dataset.ovr)));
+  } catch (err) {
+    $("pf-flaglist").innerHTML = `<p class="muted">${escapeHTML(missingFn(err) ? PF_MIGRATION + " Neue Flags lassen sich oben trotzdem schon anlegen." : err.message)}</p>`;
+  }
+}
+
+async function pfOverrides(key) {
+  const box = document.getElementById(`ovr-${key}`);
+  box.classList.toggle("hidden");
+  if (box.classList.contains("hidden")) return;
+  const draw = async () => {
+    const rows = await rpc("admin_haviko_flag_overrides", { p_key: key }).catch(() => []);
+    box.innerHTML = `${rows.length ? rows.map((o) => `<div class="pf-ovr-row"><span>${escapeHTML({ user: "Konto", restaurant: "Restaurant", workspace: "Workspace" }[o.scope] || o.scope)}</span><code>${escapeHTML(o.scope_id)}</code><span>${o.enabled ? "an" : "aus"}</span><button class="secondary small" data-del="${escapeAttr(o.scope)}|${escapeAttr(o.scope_id)}">Entfernen</button></div>`).join("") : `<p class="muted">Keine Einzelregeln.</p>`}
+      <form class="pf-grant pf-ovr-add"><select aria-label="Bereich"><option value="user">Konto</option><option value="restaurant">Restaurant</option><option value="workspace">Workspace</option></select>
+        <input placeholder="ID (UUID)" required pattern="[0-9a-fA-F-]{36}"><select aria-label="Wert"><option value="true">an</option><option value="false">aus</option></select><button class="primary small" type="submit">Regel hinzufügen</button></form>`;
+    box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const [scope, id] = b.dataset.del.split("|");
+      try { await rpc("admin_haviko_set_flag_override", { p_key: key, p_scope: scope, p_scope_id: id, p_enabled: null }); draw(); } catch (e) { alert(e.message); }
+    }));
+    const form = box.querySelector("form");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const [scope, id, val] = [form.elements[0].value, form.elements[1].value.trim(), form.elements[2].value === "true"];
+      try { await rpc("admin_haviko_set_flag_override", { p_key: key, p_scope: scope, p_scope_id: id, p_enabled: val }); draw(); } catch (err) { alert(err.message); }
+    });
+  };
+  box.innerHTML = `<p class="muted">Lädt …</p>`;
+  draw();
+}
+
+document.querySelectorAll("#pf-seg .seg-btn").forEach((b) => b.addEventListener("click", () => { pf.view = b.dataset.pf; pf.user = null; loadPlatform(); }));
+$("pf-refresh").addEventListener("click", () => loadPlatform());
+$("pf-status").addEventListener("change", () => renderPfProducts());
+$("pf-search").addEventListener("input", () => { clearTimeout(pf.timer); pf.timer = setTimeout(renderPfProducts, 150); });
 
 boot();

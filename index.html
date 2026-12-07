@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <title>Haviko Admin</title>
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=3">
   <script src="./access.js?v=1"></script>
   <link rel="stylesheet" href="/haviko-app.css?v=1">
 </head>
@@ -39,6 +39,7 @@
         <button class="tab-button" data-tab="appeals">Widersprüche</button>
         <button class="tab-button" data-tab="reports">Meldungen</button>
         <button class="tab-button" data-tab="websites">Websites</button>
+        <button class="tab-button" data-tab="platform">Plattform</button>
       </nav>
       <div class="topbar-actions">
         <span id="admin-email" class="muted"></span>
@@ -112,9 +113,31 @@
         <div id="web-overview" class="web-overview"></div>
         <div id="web-content"></div>
       </div>
+      <div id="platform-view" class="hidden">
+        <div class="toolbar">
+          <div class="segmented" id="pf-seg">
+            <button class="seg-btn active" data-pf="products">Produkte</button>
+            <button class="seg-btn" data-pf="packages">Pakete</button>
+            <button class="seg-btn" data-pf="access">Zugänge</button>
+            <button class="seg-btn" data-pf="flags">Feature Flags</button>
+          </div>
+          <input id="pf-search" type="search" placeholder="Produkt suchen …">
+          <select id="pf-status">
+            <option value="">Alle Status</option>
+            <option value="live">Verfügbar</option>
+            <option value="beta">Beta</option>
+            <option value="soon">Kommt bald</option>
+            <option value="hidden">Versteckt</option>
+          </select>
+          <button id="pf-refresh" class="secondary small">Aktualisieren</button>
+        </div>
+        <div id="pf-error" class="form-error hidden"></div>
+        <div id="pf-overview" class="web-overview"></div>
+        <div id="pf-content"></div>
+      </div>
     </main>
   </div>
 
-  <script src="./app.js?v=2"></script>
+  <script src="./app.js?v=3"></script>
 </body>
 </html>
