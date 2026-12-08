@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <title>Haviko Admin</title>
-  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./styles.css?v=9">
   <script src="./access.js?v=1"></script>
   <link rel="stylesheet" href="/haviko-app.css?v=1">
 </head>
@@ -119,10 +119,21 @@
       </div>
 
       <div id="reports-view" class="hidden">
-        <div class="toolbar">
-          <button id="reports-refresh-button" class="secondary small">Aktualisieren</button>
+        <div class="toolbar sec-toolbar">
+          <div class="segmented" id="rep-seg" role="group" aria-label="Bereich">
+            <button class="seg-btn active" data-rep="restaurants">Restaurants</button>
+            <button class="seg-btn" data-rep="links">HAVIKO Links<span class="seg-count hidden" data-rep-count="links"></span></button>
+            <button class="seg-btn" data-rep="short">HAVIKO Short<span class="seg-count hidden" data-rep-count="short"></span></button>
+            <button class="seg-btn" data-rep="events">HAVIKO Events<span class="seg-count hidden" data-rep-count="events"></span></button>
+          </div>
+          <select id="rep-open" class="hidden" aria-label="Status">
+            <option value="open" selected>Offene Meldungen</option>
+            <option value="all">Alle Meldungen</option>
+          </select>
+          <button id="reports-refresh-button" class="secondary small sec-refresh">Aktualisieren</button>
         </div>
-        <div id="reports-error" class="form-error hidden"></div>
+        <p id="rep-flash" class="sec-flash hidden" role="status"></p>
+        <div id="reports-error" class="form-error hidden" role="alert"></div>
         <div id="reports-list"></div>
       </div>
       <div id="websites-view" class="hidden">
@@ -175,6 +186,7 @@
             <button class="seg-btn active" data-sec="overview">Übersicht</button>
             <button class="seg-btn" data-sec="health">Systemstatus</button>
             <button class="seg-btn" data-sec="events">Ereignisse</button>
+            <button class="seg-btn" data-sec="images">Bildprüfung<span class="seg-count hidden" id="sec-img-count"></span></button>
             <button class="seg-btn" data-sec="locks">Sperren</button>
             <button class="seg-btn" data-sec="audit">Audit-Log</button>
             <button class="seg-btn" data-sec="settings">Schwellen</button>
@@ -201,6 +213,16 @@
             <option value="">Alle Aktionen</option>
           </select>
           <input id="sec-search" class="hidden" type="search" placeholder="Suche nach Admin, Ziel, Details …">
+          <select id="sec-img-status" class="hidden" aria-label="Status">
+            <option value="pending" selected>Wartet auf Prüfung</option>
+            <option value="done">Entschieden</option>
+            <option value="all">Alle</option>
+          </select>
+          <select id="sec-img-source" class="hidden" aria-label="Herkunft">
+            <option value="">Alle Bilder</option>
+            <option value="business">Restaurant-Inhalte</option>
+            <option value="avatar">Profilbilder</option>
+          </select>
           <select id="sec-days" class="hidden" aria-label="Zeitraum">
             <option value="1">24 Stunden</option>
             <option value="7" selected>7 Tage</option>
@@ -214,6 +236,14 @@
       </div>
     </main>
 
+    <dialog id="mod-dialog" class="mfa-dialog sec-dialog" aria-labelledby="mod-dialog-title">
+      <h2 id="mod-dialog-title">Entscheidung</h2>
+      <p id="mod-dialog-text" class="sec-dialog-text"></p>
+      <label class="field"><span id="mod-dialog-label">Begründung (steht im Audit-Log)</span><textarea id="mod-dialog-reason" class="mod-reason" rows="3" maxlength="500" autocomplete="off"></textarea></label>
+      <p class="form-error hidden" id="mod-dialog-error" role="alert"></p>
+      <div class="mfa-actions"><button type="button" class="secondary" id="mod-dialog-cancel">Abbrechen</button><button type="button" class="primary" id="mod-dialog-confirm">Bestätigen</button></div>
+    </dialog>
+
     <dialog id="sec-dialog" class="mfa-dialog sec-dialog" aria-labelledby="sec-dialog-title">
       <h2 id="sec-dialog-title">Sperre freigeben</h2>
       <p id="sec-dialog-text" class="sec-dialog-text"></p>
@@ -223,6 +253,6 @@
     </dialog>
   </div>
 
-  <script src="./app.js?v=8"></script>
+  <script src="./app.js?v=9"></script>
 </body>
 </html>

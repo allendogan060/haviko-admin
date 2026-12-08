@@ -816,6 +816,8 @@ document.querySelectorAll(".tab-button").forEach((button) => {
 function openTabFromHash() {
   if (location.hash === "#sicherheit") showTab("security");
   if (location.hash === "#systemstatus") { sec.view = "health"; showTab("security"); }
+  if (location.hash === "#bildpruefung") { sec.view = "images"; showTab("security"); }
+  if (location.hash === "#meldungen") showTab("reports");
 }
 
 $("appeals-refresh-button").addEventListener("click", () => loadAppeals());
@@ -1204,21 +1206,132 @@ $("back-button").addEventListener("click", () => {
   $("list-view").classList.remove("hidden");
 });
 
-// --- Meldungen (guest-reported restaurants) ---
+// --- Meldungen: Restaurants (Gäste) sowie HAVIKO Links, Short und Events ---
 
 const REPORT_STATUS_LABEL = { pending: "Wird geprüft", reviewed: "Geprüft", dismissed: "Verworfen" };
+const rep = { view: "restaurants", token: 0, rows: [], flashTimer: null };
+const REP_PRODUCT = { links: "HAVIKO Links", short: "HAVIKO Short", events: "HAVIKO Events" };
+const REP_NOUN = { links: "Linkseite", short: "Kurzlink", events: "Veranstaltung" };
+const REP_REASON = { spam: "Spam oder Werbung", scam: "Betrug oder Phishing", offensive: "Beleidigend oder hasserfüllt", illegal: "Illegale Inhalte", malware: "Schadsoftware oder Viren", other: "Etwas anderes" };
+const REP_RESOLUTION = { blocked: ["Gesperrt", "rejected"], unblocked: ["Entsperrt", "approved"], dismissed: ["Verworfen", "none"] };
+const REP_LINK_RE = /^https:\/\/(short|links|events)\.haviko\.de\/[A-Za-z0-9._~\/?=&%-]*$/;
+const repReason = (product, key) => (product === "events" && key === "scam" ? "Betrug oder Fake-Veranstaltung" : REP_REASON[key] || "Etwas anderes");
+const repCount = (n, one, many) => `${secNum(n)} ${Number(n) === 1 ? one : many}`;
 
-async function loadReports() {
-  $("reports-error").classList.add("hidden");
+// Fehlertexte für Meldungen, Bildprüfung und den Entscheidungsdialog
+function modErrorText(error) {
+  const m = error?.message || "";
+  if (missingFn(error)) return "Dieser Bereich wird gerade eingerichtet. Bitte später erneut öffnen.";
+  if (/Access denied|access_denied/i.test(m) || error?.status === 403) return "Kein Zugriff. Bitte abmelden und mit dem Code aus der Authenticator-App neu anmelden.";
+  if (error?.status === 401 || /^auth$/.test(m)) return "Die Anmeldung ist abgelaufen. Bitte neu anmelden.";
+  if (/reason_required/.test(m)) return "Bitte eine Begründung eingeben.";
+  if (/already_decided/.test(m)) return "Darüber wurde bereits entschieden. Die Liste wird neu geladen.";
+  if (/not_found/.test(m)) return "Der Eintrag ist nicht mehr vorhanden. Die Liste wird neu geladen.";
+  if (/no_image/.test(m)) return "Zu diesem Profilbild gibt es keine Bilddaten mehr. Bitte ablehnen, die Person kann ein neues Bild hochladen.";
+  if (/storage/.test(m)) return "Das Bild konnte gerade nicht gespeichert werden. Bitte gleich noch einmal versuchen.";
+  if (error instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(m)) return "Netzwerkfehler. Bitte erneut versuchen.";
+  if (error instanceof SyntaxError || /^[a-z_]+$/.test(m)) return "Das hat nicht geklappt. Bitte die Seite neu laden und erneut versuchen.";
+  return m || "Das hat nicht geklappt.";
+}
+
+function repFlash(text) {
+  clearTimeout(rep.flashTimer);
+  $("rep-flash").textContent = text;
+  $("rep-flash").classList.remove("hidden");
+  rep.flashTimer = setTimeout(() => $("rep-flash").classList.add("hidden"), 5000);
+}
+
+/* ---------- Entscheidungsdialog mit Begründung (Meldungen und Bildprüfung) ---------- */
+const modDlg = { run: null, required: true };
+function modOpen({ title, text, confirm, danger = false, required = true, label, placeholder = "", run }) {
+  modDlg.run = run;
+  modDlg.required = required;
+  $("mod-dialog-title").textContent = title;
+  $("mod-dialog-text").textContent = text;
+  $("mod-dialog-label").textContent = label || (required ? "Begründung (Pflichtfeld, steht im Audit-Log)" : "Notiz (optional, steht im Audit-Log)");
+  const field = $("mod-dialog-reason");
+  field.value = "";
+  field.placeholder = placeholder;
+  field.required = required;
+  $("mod-dialog-error").classList.add("hidden");
+  const button = $("mod-dialog-confirm");
+  button.textContent = confirm;
+  button.disabled = false;
+  button.classList.toggle("is-danger", danger);
+  $("mod-dialog").showModal();
+  field.focus();
+}
+
+$("mod-dialog-cancel").addEventListener("click", () => $("mod-dialog").close());
+$("mod-dialog-reason").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); $("mod-dialog-confirm").click(); }
+});
+$("mod-dialog-confirm").addEventListener("click", async () => {
+  const reason = $("mod-dialog-reason").value.trim();
+  const showError = (text) => { $("mod-dialog-error").textContent = text; $("mod-dialog-error").classList.remove("hidden"); };
+  if (modDlg.required && reason.length < 3) {
+    showError("Bitte eine kurze Begründung eingeben (mindestens 3 Zeichen).");
+    $("mod-dialog-reason").focus();
+    return;
+  }
+  if (!modDlg.run) return;
+  const button = $("mod-dialog-confirm");
+  button.disabled = true;
   try {
-    const data = await rpc("admin_list_restaurant_reports");
-    renderReports(data || []);
+    await modDlg.run(reason);
+    $("mod-dialog").close();
   } catch (error) {
-    $("reports-error").textContent = error.message;
+    showError(modErrorText(error));
+    button.disabled = false;
+    if (/already_decided|not_found/.test(error?.message || "")) {
+      if (sec.view === "images" && !$("security-view").classList.contains("hidden")) loadSecurity({ quiet: true });
+      if (!$("reports-view").classList.contains("hidden")) loadReports({ quiet: true });
+    }
+  }
+});
+
+/* ---------- Laden ---------- */
+async function repLoadCounts() {
+  const products = Object.keys(REP_PRODUCT);
+  const results = await Promise.allSettled(products.map((p) => rpc("admin_list_haviko_web_reports", { p_product: p, p_open_only: true, p_limit: 500 })));
+  results.forEach((r, i) => {
+    const badge = document.querySelector(`[data-rep-count="${products[i]}"]`);
+    if (!badge) return;
+    const n = r.status === "fulfilled" && Array.isArray(r.value) ? r.value.length : 0;
+    badge.textContent = n > 99 ? "99+" : String(n);
+    badge.title = n === 1 ? "1 Ziel mit offenen Meldungen" : `${n} Ziele mit offenen Meldungen`;
+    badge.classList.toggle("hidden", !n);
+  });
+}
+
+async function loadReports({ quiet = false } = {}) {
+  const token = ++rep.token;
+  const v = rep.view;
+  document.querySelectorAll("#rep-seg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.rep === v));
+  $("rep-open").classList.toggle("hidden", v === "restaurants");
+  $("reports-error").classList.add("hidden");
+  if (!quiet) $("reports-list").innerHTML = `<p class="muted">Lädt …</p>`;
+  repLoadCounts();
+  try {
+    if (v === "restaurants") {
+      const data = await rpc("admin_list_restaurant_reports");
+      if (token !== rep.token) return;
+      renderReports(data || []);
+      return;
+    }
+    const rows = await rpc("admin_list_haviko_web_reports", { p_product: v, p_open_only: $("rep-open").value !== "all", p_limit: 200 });
+    if (token !== rep.token) return;
+    rep.rows = Array.isArray(rows) ? rows : [];
+    renderWebReports();
+  } catch (error) {
+    if (token !== rep.token) return;
+    $("reports-list").innerHTML = "";
+    $("reports-error").textContent = modErrorText(error);
     $("reports-error").classList.remove("hidden");
   }
 }
 
+/* ---------- Restaurants (Gäste-Meldungen) ---------- */
 function renderReports(reports) {
   $("reports-list").innerHTML = reports.length
     ? reports.map((r) => `
@@ -1240,7 +1353,7 @@ function renderReports(reports) {
         </div>
       </div>
     `).join("")
-    : `<p class="muted">Keine Meldungen vorhanden.</p>`;
+    : `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>Keine Meldungen zu Restaurants.</p></div>`;
 
   $("reports-list").querySelectorAll("[data-resolve]").forEach((button) => {
     button.addEventListener("click", async () => {
@@ -1248,9 +1361,9 @@ function renderReports(reports) {
       if (!confirm(status === "reviewed" ? "Meldung als geprüft markieren?" : "Meldung verwerfen?")) return;
       try {
         await rpc("admin_resolve_restaurant_report", { p_report_id: button.dataset.reportId, p_status: status });
-        await loadReports();
+        await loadReports({ quiet: true });
       } catch (error) {
-        alert(error.message);
+        alert(modErrorText(error));
       }
     });
   });
@@ -1263,7 +1376,123 @@ function renderReports(reports) {
   });
 }
 
-$("reports-refresh-button").addEventListener("click", () => loadReports());
+/* ---------- HAVIKO Links, Short, Events ---------- */
+function repTitle(x) {
+  if (x.product === "short") return { name: `short.haviko.de/${x.slug || x.target}`, sub: x.note || "" };
+  if (x.product === "links") return { name: x.title || x.name || "Linkseite", sub: `links.haviko.de/${x.name || ""}` };
+  return { name: x.title || "Veranstaltung", sub: x.starts_at ? `Beginn ${fmtDate(x.starts_at)}` : "" };
+}
+
+function repFacts(x) {
+  if (x.product === "short") {
+    return [["Weiterleitung auf", x.url ? `<code class="rep-url">${escapeHTML(x.url)}</code>` : "–"],
+      ["Aufrufe", `${secNum(x.clicks)} insgesamt · ${secNum(x.clicks_30d)} in 30 Tagen`]];
+  }
+  if (x.product === "links") {
+    return [["Inhalt", `${repCount(x.links_count, "Link", "Links")} · ${x.status === "published" ? "veröffentlicht" : "nicht veröffentlicht"}`],
+      ["Aufrufe", `${secNum(x.clicks)} insgesamt · ${secNum(x.clicks_30d)} in 30 Tagen`]];
+  }
+  const place = x.location_type === "online" ? "Online" : x.location || "";
+  return [["Termin", `${escapeHTML(fmtDate(x.starts_at))}${place ? ` · ${escapeHTML(place)}` : ""}`],
+    ["Anmeldungen", `${secNum(x.confirmed)} bestätigt${Number(x.waitlisted) ? ` · ${secNum(x.waitlisted)} auf der Warteliste` : ""}`]];
+}
+
+function repReasonChips(x) {
+  const reports = Array.isArray(x.reports) ? x.reports : [];
+  const pool = reports.some((r) => !r.resolved_at) ? reports.filter((r) => !r.resolved_at) : reports;
+  const counts = {};
+  pool.forEach((r) => { counts[r.reason] = (counts[r.reason] || 0) + 1; });
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `<span class="rep-chip">${escapeHTML(repReason(x.product, k))}${n > 1 ? ` <b>${secNum(n)}</b>` : ""}</span>`).join("");
+}
+
+function repHistory(x) {
+  const reports = Array.isArray(x.reports) ? x.reports : [];
+  if (!reports.length) return "";
+  const more = Number(x.reports_total) > reports.length ? `<li class="muted">Es werden die letzten ${secNum(reports.length)} Meldungen angezeigt.</li>` : "";
+  return `<details class="rep-history"><summary>${reports.length === 1 ? "Meldung ansehen" : `Alle ${secNum(reports.length)} Meldungen ansehen`}</summary><ul>${reports.map((r) => {
+    const res = r.resolved_at ? REP_RESOLUTION[r.resolution] || ["Erledigt", "none"] : ["Offen", "pending"];
+    return `<li><div class="rep-history-top"><b>${escapeHTML(repReason(x.product, r.reason))}</b><span class="badge status-${res[1]}">${escapeHTML(res[0])}</span></div>
+      ${r.note ? `<p class="appeal-text">${escapeHTML(r.note)}</p>` : ""}
+      <small class="muted">${escapeHTML(fmtDate(r.created_at))}${r.resolved_at ? ` · erledigt ${escapeHTML(fmtDate(r.resolved_at))}` : ""}</small></li>`;
+  }).join("")}${more}</ul></details>`;
+}
+
+function renderWebReports() {
+  const v = rep.view;
+  const rows = rep.rows;
+  const openOnly = $("rep-open").value !== "all";
+  if (!rows.length) {
+    $("reports-list").innerHTML = `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>${openOnly
+      ? `Keine offenen Meldungen zu ${escapeHTML(REP_PRODUCT[v])}.`
+      : `Zu ${escapeHTML(REP_PRODUCT[v])} gibt es noch keine Meldungen.`}</p></div>`;
+    return;
+  }
+  $("reports-list").innerHTML = rows.map((x, i) => {
+    const t = repTitle(x);
+    const status = x.blocked ? ["Gesperrt", "rejected"] : Number(x.reports_open) ? ["Offen", "pending"] : ["Erledigt", "none"];
+    const owner = x.owner || {};
+    const ownerText = [owner.email, owner.haviko_id ? `HAVIKO ID ${owner.haviko_id}` : ""].filter(Boolean).join(" · ") || "nicht mehr vorhanden";
+    const link = typeof x.link === "string" && REP_LINK_RE.test(x.link) ? x.link : "";
+    return `<article class="appeal-row rep-card">
+      <div class="appeal-row-top">
+        <span class="rep-head"><span class="appeal-row-name">${escapeHTML(t.name)}</span>${t.sub ? `<small class="muted">${escapeHTML(t.sub)}</small>` : ""}</span>
+        <span class="badge status-${status[1]}">${escapeHTML(status[0])}</span>
+      </div>
+      <p class="rep-count">${secIcon("flag", 14)} <span><b>${repCount(x.reports_open, "offene Meldung", "offene Meldungen")}</b> · ${secNum(x.reports_total)} insgesamt · zuletzt ${escapeHTML(fmtDate(x.last_report_at))}</span></p>
+      <div class="rep-chips">${repReasonChips(x)}</div>
+      <dl class="rep-facts">
+        ${repFacts(x).map(([k, val]) => `<div><dt>${escapeHTML(k)}</dt><dd>${val}</dd></div>`).join("")}
+        <div><dt>Inhaber</dt><dd>${escapeHTML(ownerText)}</dd></div>
+        ${x.blocked ? `<div class="rep-blocked"><dt>Sperrgrund</dt><dd>${escapeHTML(x.blocked_reason || "–")}</dd></div>` : ""}
+      </dl>
+      ${repHistory(x)}
+      <div class="appeal-actions">
+        ${link ? `<a class="button-link secondary small" href="${escapeAttr(link)}" target="_blank" rel="noopener noreferrer">${escapeHTML(REP_NOUN[v])} öffnen ${secIcon("arrow", 14)}</a>` : ""}
+        ${x.blocked
+          ? `<button class="confirm small" data-rep-act="unblock" data-rep-i="${i}">${secIcon("unlock", 14)} Entsperren</button>`
+          : `<button class="danger small" data-rep-act="block" data-rep-i="${i}">${secIcon("lock", 14)} Sperren</button>
+             ${Number(x.reports_open) ? `<button class="secondary small" data-rep-act="dismiss" data-rep-i="${i}">Meldungen verwerfen</button>` : ""}`}
+      </div>
+    </article>`;
+  }).join("");
+  $("reports-list").querySelectorAll("[data-rep-act]").forEach((b) => b.addEventListener("click", () => repDecide(rep.rows[Number(b.dataset.repI)], b.dataset.repAct)));
+}
+
+function repDecide(x, act) {
+  if (!x) return;
+  const noun = REP_NOUN[x.product];
+  const name = repTitle(x).name;
+  const open = Number(x.reports_open);
+  const copy = {
+    block: { title: `${noun} sperren`, confirm: "Sperren", danger: true,
+      text: `„${name}“ ist danach öffentlich nicht mehr erreichbar. Die Person sieht die Sperre in ihrem Konto.${open ? ` ${repCount(open, "offene Meldung gilt", "offene Meldungen gelten")} damit als erledigt.` : ""}`,
+      placeholder: "z. B. Weiterleitung auf eine Phishing-Seite", done: "Gesperrt. Der Vorgang steht im Audit-Log." },
+    unblock: { title: `${noun} entsperren`, confirm: "Entsperren",
+      text: `„${name}“ ist danach wieder öffentlich erreichbar.${open ? ` ${repCount(open, "offene Meldung gilt", "offene Meldungen gelten")} damit als erledigt.` : ""}`,
+      placeholder: "z. B. Inhalt wurde geändert", done: "Entsperrt. Der Vorgang steht im Audit-Log." },
+    dismiss: { title: "Meldungen verwerfen", confirm: "Verwerfen",
+      text: `„${name}“ bleibt erreichbar. ${repCount(open, "offene Meldung wird", "offene Meldungen werden")} als verworfen abgeschlossen.`,
+      placeholder: "z. B. Kein Verstoß erkennbar", done: "Verworfen. Der Vorgang steht im Audit-Log." }
+  }[act];
+  modOpen({
+    title: copy.title, text: copy.text, confirm: copy.confirm, danger: !!copy.danger, required: true, placeholder: copy.placeholder,
+    run: async (reason) => {
+      await rpc("admin_set_haviko_web_blocked", { p_product: x.product, p_target: String(x.target), p_blocked: act === "block", p_reason: reason });
+      repFlash(copy.done);
+      sec.audit = null;
+      loadReports({ quiet: true });
+    }
+  });
+}
+
+document.querySelectorAll("#rep-seg .seg-btn").forEach((b) => b.addEventListener("click", () => {
+  rep.view = b.dataset.rep;
+  $("rep-flash").classList.add("hidden");
+  loadReports();
+}));
+$("rep-open").addEventListener("change", () => loadReports());
+$("reports-refresh-button").addEventListener("click", () => loadReports({ quiet: true }));
 
 // --- Websites (Builder, Domains, Feature Flags, Audit-Log) ---
 const webState = { view: "sites", timer: null };
@@ -1357,7 +1586,9 @@ function renderWebFlags(rows) {
 const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website entsperrt", domain_remove: "Domain entfernt", plan_feature_set: "Feature Flag geändert",
   haviko_product_status: "Produktstatus geändert", haviko_product_upsert: "Produkt gespeichert", haviko_grant: "Zugang vergeben", haviko_revoke: "Zugang entzogen",
   haviko_flag_set: "Plattform-Flag geändert", haviko_flag_override: "Flag-Einzelregel geändert", haviko_user_lookup: "Konto gesucht",
-  rate_limit_release: "Sperre freigegeben", security_settings_update: "Sicherheits-Schwellen geändert" };
+  rate_limit_release: "Sperre freigegeben", security_settings_update: "Sicherheits-Schwellen geändert",
+  haviko_web_block: "Gemeldeten Inhalt gesperrt", haviko_web_unblock: "Gemeldeten Inhalt freigegeben",
+  image_review_approve: "Bild freigegeben", image_review_reject: "Bild abgelehnt" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
@@ -1606,7 +1837,8 @@ const SEC_AREA = { login: "Anmeldung", moderation: "Prüf-KI", ai_chat: "KI-Chat
 const SEC_KEY_KIND = { email: "E-Mail", ip: "IP-Adresse", account: "Konto", code: "Kennung", none: "ohne Schlüssel" };
 const SEC_KIND = { text: "Text", image: "Bild" };
 const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
-  haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center" };
+  haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center",
+  haviko_short: "HAVIKO Short", haviko_links: "HAVIKO Links", haviko_events: "HAVIKO Events", image_review: "Bildprüfung" };
 const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload", forms: "Formular", business: "Restaurant-Inhalt" };
 const SEC_CATEGORY = {
   sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",
@@ -1725,6 +1957,7 @@ function secSetAlerts(alerts) {
 }
 
 async function loadSecurityAlerts() {
+  secImgLoadCount();
   try { secSetAlerts(await rpc("admin_security_alerts")); }
   catch { secSetAlerts([]); }
 }
@@ -1740,8 +1973,10 @@ function secToolbar() {
   $("sec-action").classList.toggle("hidden", v !== "audit");
   $("sec-search").classList.toggle("hidden", v !== "audit");
   $("sec-days").classList.toggle("hidden", v !== "events" && v !== "audit");
+  $("sec-img-status").classList.toggle("hidden", v !== "images");
+  $("sec-img-source").classList.toggle("hidden", v !== "images");
   $("sec-refresh").classList.toggle("hidden", v === "settings");
-  $("sec-break").classList.toggle("hidden", v !== "events" && v !== "audit");
+  $("sec-break").classList.toggle("hidden", v !== "events" && v !== "audit" && v !== "images");
 }
 
 async function loadSecurity({ quiet = false } = {}) {
@@ -1767,6 +2002,10 @@ async function loadSecurity({ quiet = false } = {}) {
       });
       if (token !== sec.token) return;
       renderSecEvents(data);
+    } else if (v === "images") {
+      const data = await rpc("admin_image_review_list", { p_status: $("sec-img-status").value || "pending", p_source: $("sec-img-source").value || null, p_limit: 120 });
+      if (token !== sec.token) return;
+      renderSecImages(data);
     } else if (v === "locks") {
       const rows = await rpc("admin_security_locks");
       if (token !== sec.token) return;
@@ -2137,11 +2376,166 @@ $("sec-dialog-confirm").addEventListener("click", async () => {
   }
 });
 
+/* ---------- Bildprüfung (A-29): Bilder, die die Prüf-KI nicht prüfen konnte ---------- */
+// Restaurant-Bilder bleiben bis zur Freigabe für Gäste ausgeblendet, Profilbilder werden erst nach der Freigabe gesetzt.
+const SEC_IMG_KIND = { logo: "Restaurant-Logo", cover: "Titelbild", menu: "Produktfoto", receipt_logo: "Beleg-Logo", avatar: "Profilbild" };
+const SEC_IMG_STATUS = {
+  pending: ["Wartet auf Prüfung", "pending"], approved: ["Freigegeben", "approved"], rejected: ["Abgelehnt", "rejected"],
+  cleared: ["Von der Prüf-KI freigegeben", "approved"], superseded: ["Ersetzt", "none"], expired: ["Abgelaufen", "none"]
+};
+const SEC_IMG_SRC_RE = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const secImgCache = new Map();
+let secImgObserver = null;
+
+function secImgSetCount(n) {
+  const badge = $("sec-img-count");
+  const count = Number(n || 0);
+  badge.textContent = count > 99 ? "99+" : String(count);
+  badge.title = count === 1 ? "1 Bild wartet auf Prüfung" : `${count} Bilder warten auf Prüfung`;
+  badge.classList.toggle("hidden", !count);
+}
+
+async function secImgLoadCount() {
+  try { secImgSetCount(await rpc("admin_image_review_count")); } catch { secImgSetCount(0); }
+}
+
+function secImgWhere(x) {
+  if (x.source === "avatar") {
+    const u = x.user || {};
+    if (!u.id) return "Konto nicht mehr vorhanden";
+    return [u.email, u.haviko_id ? `HAVIKO ID ${u.haviko_id}` : ""].filter(Boolean).join(" · ") || "HAVIKO ID";
+  }
+  const r = x.restaurant;
+  return r ? `${r.name || "Restaurant"}${r.code ? ` (${r.code})` : ""}` : "Restaurant nicht mehr vorhanden";
+}
+
+function secImgState(x) {
+  if (x.status !== "pending") return "";
+  if (x.source === "avatar") return "Das bisherige Profilbild bleibt sichtbar, bis du entscheidest.";
+  if (x.kind === "receipt_logo") return x.held ? "Auf digitalen Belegen ausgeblendet." : "Noch auf keinem Beleg verwendet.";
+  return x.held ? "Für Gäste ausgeblendet." : "Noch nicht veröffentlicht. Wird ausgeblendet, sobald das Restaurant es veröffentlicht.";
+}
+
+const secImgLater = (x) => (x.kind === "receipt_logo" ? "Das Logo erscheint ab dem nächsten digitalen Beleg." : "Das Bild erscheint mit der nächsten Veröffentlichung des Restaurants.");
+
+function renderSecImages(data) {
+  const counts = data?.counts || {};
+  const rows = Array.isArray(data?.rows) ? data.rows : [];
+  secImgSetCount(counts.pending);
+  secImgObserver?.disconnect();
+  const status = $("sec-img-status").value;
+  const pending = Number(counts.pending || 0);
+  const parts = [Number(counts.business) ? repCount(counts.business, "Restaurant-Inhalt", "Restaurant-Inhalte") : "", Number(counts.avatar) ? repCount(counts.avatar, "Profilbild", "Profilbilder") : "",
+    Number(counts.held) ? `${secNum(counts.held)} davon für Gäste ausgeblendet` : ""].filter(Boolean).join(", ");
+  const intro = `<p class="muted sec-note">Hier landen Bilder, die die Prüf-KI nicht prüfen konnte. ${pending ? `${repCount(pending, "Bild wartet", "Bilder warten")} auf Prüfung${parts ? ` (${parts})` : ""}.` : ""}${rows.some((x) => x.has_image) ? " Die Vorschau ist unscharf, bis du sie antippst." : ""}</p>`;
+  if (!rows.length) {
+    $("sec-content").innerHTML = intro + `<div class="sec-card sec-empty-card">${secIcon("check", 22)}<p>${status === "pending" ? "Kein Bild wartet auf Prüfung." : "Keine Bilder für diese Auswahl."}</p></div>`;
+    return;
+  }
+  $("sec-content").innerHTML = intro + `<div class="img-grid">${rows.map((x, i) => {
+    const st = SEC_IMG_STATUS[x.status] || [x.status, "none"];
+    const kind = SEC_IMG_KIND[x.kind] || x.context || "Bild";
+    const link = x.restaurant?.link && /^https:\/\/reservierung\.haviko\.de\/\?r=[0-9a-f-]{36}$/i.test(x.restaurant.link) ? x.restaurant.link : "";
+    const state = secImgState(x);
+    const decided = x.status !== "pending" && x.decided_at
+      ? `<p class="img-decided">Entschieden am ${escapeHTML(fmtDate(x.decided_at))}${x.decided_by ? ` von ${escapeHTML(x.decided_by)}` : x.status === "cleared" ? " von der Prüf-KI" : ""}${x.note ? `<br>${x.status === "rejected" ? "Grund" : "Notiz"}: ${escapeHTML(x.note)}` : ""}${x.status === "approved" && !x.applied ? `<br>${x.source === "avatar" ? "Nicht übernommen, das Konto hat inzwischen ein anderes Profilbild." : escapeHTML(secImgLater(x))}` : ""}</p>` : "";
+    return `<article class="img-card" data-img-i="${i}">
+      <div class="img-thumb${x.has_image ? "" : " img-thumb--none"}">${x.has_image
+        ? `<button type="button" class="img-reveal" data-img-reveal="${i}" aria-label="Vorschau scharf anzeigen"><span class="img-wait">Lädt …</span></button>`
+        : `<span class="img-wait">${x.status === "pending" ? "Keine Vorschau vorhanden" : "Vorschau nach der Entscheidung gelöscht"}</span>`}</div>
+      <div class="img-body">
+        <div class="appeal-row-top"><span class="appeal-row-name">${escapeHTML(kind)}</span><span class="badge status-${st[1]}">${escapeHTML(st[0])}</span></div>
+        <p class="img-where">${secIcon(x.source === "avatar" ? "user" : "inbox", 14)} <span>${escapeHTML(secImgWhere(x))}</span></p>
+        <p class="img-meta">${escapeHTML(fmtDate(x.created_at))}${Number(x.bytes) ? ` · ${escapeHTML(secSize(x.bytes))}` : ""}</p>
+        ${state ? `<p class="img-state">${escapeHTML(state)}</p>` : ""}
+        ${decided}
+        <div class="appeal-actions">
+          ${x.status === "pending" ? `<button class="confirm small" data-img-act="approve" data-img-id="${i}">${secIcon("check", 14)} Freigeben</button>
+            <button class="danger small" data-img-act="reject" data-img-id="${i}">Ablehnen</button>` : ""}
+          ${link ? `<a class="button-link secondary small" href="${escapeAttr(link)}" target="_blank" rel="noopener noreferrer">Restaurantseite ${secIcon("arrow", 14)}</a>` : ""}
+        </div>
+      </div>
+    </article>`;
+  }).join("")}</div>`;
+
+  $("sec-content").querySelectorAll("[data-img-act]").forEach((b) => b.addEventListener("click", () => secImgDecide(rows[Number(b.dataset.imgId)], b.dataset.imgAct)));
+  $("sec-content").querySelectorAll("[data-img-reveal]").forEach((b) => b.addEventListener("click", () => b.classList.toggle("is-shown")));
+  const load = (b) => secImgLoad(b, rows[Number(b.dataset.imgReveal)]);
+  if ("IntersectionObserver" in window) {
+    secImgObserver = new IntersectionObserver((entries) => entries.forEach((e) => {
+      if (e.isIntersecting) { secImgObserver.unobserve(e.target); load(e.target); }
+    }), { rootMargin: "200px" });
+    $("sec-content").querySelectorAll("[data-img-reveal]").forEach((b) => secImgObserver.observe(b));
+  } else {
+    $("sec-content").querySelectorAll("[data-img-reveal]").forEach(load);
+  }
+}
+
+async function secImgLoad(button, x) {
+  if (!button || !x) return;
+  const wait = button.querySelector(".img-wait");
+  try {
+    let src = secImgCache.get(x.id);
+    if (!src) {
+      const data = await rpc("admin_image_review_image", { p_id: x.id });
+      src = typeof data?.image === "string" ? data.image : "";
+      if (src) secImgCache.set(x.id, src);
+    }
+    if (!SEC_IMG_SRC_RE.test(src)) { if (wait) wait.textContent = "Keine Vorschau möglich"; button.disabled = true; return; }
+    const img = new Image();
+    img.alt = `${SEC_IMG_KIND[x.kind] || "Bild"} zur Prüfung`;
+    img.decoding = "async";
+    img.onload = () => { wait?.remove(); button.classList.add("has-img"); };
+    img.onerror = () => { img.remove(); if (wait) wait.textContent = "Keine Vorschau möglich"; button.disabled = true; };
+    img.src = src;
+    button.prepend(img);
+  } catch {
+    if (wait) wait.textContent = "Vorschau nicht verfügbar";
+  }
+}
+
+function secImgDecide(x, act) {
+  if (!x) return;
+  const kind = SEC_IMG_KIND[x.kind] || "Bild";
+  const where = secImgWhere(x);
+  const approve = act === "approve";
+  const text = approve
+    ? (x.source === "avatar"
+      ? `${kind} von ${where}. Nach der Freigabe wird es sofort als Profilbild gesetzt.`
+      : `${kind} von ${where}. Nach der Freigabe ist es wieder für Gäste sichtbar.`)
+    : (x.source === "avatar"
+      ? `${kind} von ${where}. Das bisherige Profilbild bleibt. Die Person kann ein anderes Bild hochladen.`
+      : `${kind} von ${where}. Das Bild bleibt für Gäste ausgeblendet, auch wenn es erneut veröffentlicht wird.`);
+  modOpen({
+    title: approve ? "Bild freigeben" : "Bild ablehnen", text, confirm: approve ? "Freigeben" : "Ablehnen", danger: !approve, required: !approve,
+    placeholder: approve ? "" : "z. B. Nacktheit, Gewaltdarstellung, fremdes Logo",
+    run: async (note) => {
+      let res;
+      if (approve && x.source === "avatar") res = await invokeFunction("admin-image-review", { action: "approve_avatar", id: x.id, note: note || null });
+      else res = await rpc("admin_image_review_decide", { p_id: x.id, p_approve: approve, p_note: note || null });
+      secImgCache.delete(x.id);
+      sec.audit = null;
+      if (!approve) secFlash("Abgelehnt. Der Vorgang steht im Audit-Log.");
+      else if (x.source === "avatar") secFlash(res?.applied === false ? "Freigegeben. Das Konto hat inzwischen ein anderes Profilbild, deshalb wurde nichts geändert." : "Freigegeben. Das Profilbild ist jetzt gesetzt.");
+      else secFlash(res?.applied ? "Freigegeben. Das Bild ist wieder für Gäste sichtbar." : `Freigegeben. ${secImgLater(x)}`);
+      loadSecurity({ quiet: true });
+    }
+  });
+}
+
 /* ---------- Audit-Log (vorhandene Funktion admin_audit_log, Filter und Suche hier) ---------- */
 function secAuditDetails(a) {
   const d = a.details || {};
   if (a.action === "rate_limit_release") {
     return [SEC_AREA[d.area] || d.area, SEC_KEY_KIND[d.key_kind], d.attempts != null ? `${secNum(d.attempts)} Versuche` : "", d.reason ? `Grund: ${d.reason}` : ""].filter(Boolean).join(" · ");
+  }
+  if (a.action === "haviko_web_block" || a.action === "haviko_web_unblock") {
+    return [d.title, a.action === "haviko_web_unblock" && d.was_blocked === false ? "Meldungen verworfen" : "", d.reason ? `Grund: ${d.reason}` : "",
+      Number(d.reports_resolved) ? `${secNum(d.reports_resolved)} ${Number(d.reports_resolved) === 1 ? "Meldung" : "Meldungen"} erledigt` : ""].filter(Boolean).join(" · ");
+  }
+  if (a.action === "image_review_approve" || a.action === "image_review_reject") {
+    return [SEC_IMG_KIND[d.kind] || d.context, d.restaurant, d.account, d.reason ? `${a.action === "image_review_reject" ? "Grund" : "Notiz"}: ${d.reason}` : "",
+      a.action === "image_review_approve" && d.source === "avatar" && d.applied === false ? "nicht übernommen (anderes Profilbild gesetzt)" : ""].filter(Boolean).join(" · ");
   }
   if (a.action === "security_settings_update" && d.before && d.after) {
     const b = d.before, n = d.after, parts = [];
@@ -2323,6 +2717,7 @@ $("sec-refresh").addEventListener("click", () => { if (sec.view === "audit") sec
   if (sec.view === "audit") renderSecAudit(); else loadSecurity();
 }));
 $("sec-action").addEventListener("change", () => { sec.auditPage = 0; renderSecAudit(); });
+["sec-img-status", "sec-img-source"].forEach((id) => $(id).addEventListener("change", () => loadSecurity()));
 $("sec-search").addEventListener("input", () => { clearTimeout(sec.timer); sec.timer = setTimeout(() => { sec.auditPage = 0; renderSecAudit(); }, 200); });
 window.addEventListener("resize", () => {
   clearTimeout(sec.resizeTimer);

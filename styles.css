@@ -453,3 +453,56 @@ header.topbar #signout-button:hover { background: rgba(255, 255, 255, 0.26) !imp
   .hl-ms,.hl-ticks{grid-column:1/-1;justify-self:start}
   .hl-body{margin-left:0;padding-left:8px}
 }
+
+/* Meldungen zu HAVIKO Links, Short und Events sowie Bildprüfung (A-29) */
+.seg-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:999px;background:var(--yellow-soft);color:#7d5b00;font-size:11px;font-weight:800;line-height:1;vertical-align:1px}
+.seg-btn.active .seg-count{background:var(--yellow);color:#fff}
+.button-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:600}
+.button-link.small{padding:6px 12px;font-size:13px}
+.button-link:hover{background:var(--page)}
+.appeal-actions button{display:inline-flex;align-items:center;gap:6px}
+.rep-card{border-radius:16px;padding:16px 18px;border-color:transparent;box-shadow:0 1px 3px rgba(8,55,45,.08)}
+.rep-head{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rep-head .appeal-row-name,.rep-head small{overflow-wrap:anywhere}
+.rep-count{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin:10px 0 8px}
+.rep-count svg{color:var(--yellow);flex:none}
+.rep-count b{color:var(--ink)}
+.rep-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.rep-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--yellow-soft);color:#7d5b00}
+.rep-chip b{background:#fff;border-radius:999px;padding:0 6px;font-size:11px}
+.rep-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px 16px;margin:0 0 10px;padding:12px 14px;background:var(--page);border-radius:12px}
+.rep-facts div{min-width:0}
+.rep-facts dt{font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.rep-facts dd{margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.rep-blocked dd{color:var(--red)}
+.rep-url{display:inline-block;max-width:100%;font-size:12.5px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 6px;word-break:break-all}
+.rep-history{margin:0 0 12px;font-size:13.5px}
+.rep-history summary{cursor:pointer;color:var(--action);font-weight:700}
+.rep-history ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.rep-history li{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.rep-history-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.rep-history .appeal-text{margin:6px 0 4px}
+.mod-reason{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--page);resize:vertical;min-height:84px;width:100%}
+.mod-reason:focus{outline:2px solid var(--action);outline-offset:1px}
+#mod-dialog-confirm.is-danger{background:#c0313f !important;box-shadow:0 6px 16px rgba(192,49,63,.22)}
+#mod-dialog-confirm.is-danger:hover:not(:disabled){background:#a82735 !important}
+.img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px}
+.img-card{background:#fff;border-radius:16px;box-shadow:0 1px 3px rgba(8,55,45,.08);overflow:hidden;display:flex;flex-direction:column}
+.img-thumb{position:relative;aspect-ratio:16/10;max-height:260px;background:#eef2f0;display:flex;align-items:center;justify-content:center}
+.img-reveal{all:unset;cursor:pointer;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.img-reveal:disabled{cursor:default}
+.img-reveal img{width:100%;height:100%;object-fit:contain;filter:blur(18px);transform:scale(1.08);transition:filter .2s}
+.img-reveal.is-shown img{filter:none;transform:none}
+.img-reveal:focus-visible{outline:3px solid var(--action);outline-offset:-3px}
+.img-reveal.has-img::after{content:"Antippen zum Anzeigen";position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(13,34,30,.72);color:#fff;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;white-space:nowrap}
+.img-reveal.has-img.is-shown::after{content:"Antippen zum Verbergen";opacity:0;transition:opacity .15s}
+.img-reveal.has-img.is-shown:hover::after,.img-reveal.has-img.is-shown:focus-visible::after{opacity:1}
+.img-thumb--none{aspect-ratio:auto;height:56px}
+.img-wait{font-size:12.5px;color:var(--muted);padding:0 12px;text-align:center}
+.img-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.img-where{display:flex;align-items:flex-start;gap:6px;margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.img-where svg{flex:none;margin-top:2px;color:var(--action)}
+.img-meta{margin:0;font-size:12.5px;color:var(--muted)}
+.img-state{margin:0;font-size:12.5px;color:#7d5b00;background:var(--yellow-soft);border-radius:8px;padding:6px 10px}
+.img-decided{margin:0;font-size:12.5px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.img-body .appeal-actions{margin-top:auto;padding-top:6px}
