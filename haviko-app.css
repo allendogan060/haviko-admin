@@ -159,6 +159,8 @@ label { color: var(--hv-ink); }
   border-radius: 24% !important;
   box-shadow: 0 6px 16px rgba(9, 64, 56, 0.18);
 }
+/* Marke "haviko.": Punkt in Akzentgrün auf hellem Grund */
+.hv-dot { color: #0a8f70; }
 .hv-capsule {
   display: inline-flex;
   align-items: center;

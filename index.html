@@ -6,15 +6,15 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://dlapwemckfhxklytbqkk.supabase.co wss://dlapwemckfhxklytbqkk.supabase.co; frame-src https://www.openstreetmap.org; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
-  <title>Haviko Admin</title>
+  <title>haviko. Admin</title>
   <link rel="stylesheet" href="./styles.css?v=12">
   <script src="./access.js?v=1"></script>
-  <link rel="stylesheet" href="/haviko-app.css?v=1">
+  <link rel="stylesheet" href="/haviko-app.css?v=2">
 </head>
 <body>
   <div id="login-screen" class="screen">
     <div class="login-card">
-      <h1>Haviko Admin</h1>
+      <h1>haviko. Admin</h1>
       <p class="muted">Interner Zugang. Nicht für Restaurant-Konten.</p>
       <form id="login-form">
         <label class="field">
@@ -43,7 +43,7 @@
 
   <div id="app-screen" class="screen hidden">
     <header class="topbar">
-      <div class="brand">Haviko <span>Admin</span></div>
+      <div class="brand">haviko. <span>Admin</span></div>
       <nav class="tab-nav">
         <button class="tab-button active" data-tab="restaurants">Restaurants</button>
         <button class="tab-button" data-tab="submissions">Einreichungen</button>
@@ -123,9 +123,9 @@
         <div class="toolbar sec-toolbar">
           <div class="segmented" id="rep-seg" role="group" aria-label="Bereich">
             <button class="seg-btn active" data-rep="restaurants">Restaurants</button>
-            <button class="seg-btn" data-rep="links">HAVIKO Links<span class="seg-count hidden" data-rep-count="links"></span></button>
-            <button class="seg-btn" data-rep="short">HAVIKO Short<span class="seg-count hidden" data-rep-count="short"></span></button>
-            <button class="seg-btn" data-rep="events">HAVIKO Events<span class="seg-count hidden" data-rep-count="events"></span></button>
+            <button class="seg-btn" data-rep="links">haviko. Links<span class="seg-count hidden" data-rep-count="links"></span></button>
+            <button class="seg-btn" data-rep="short">haviko. Short<span class="seg-count hidden" data-rep-count="short"></span></button>
+            <button class="seg-btn" data-rep="events">haviko. Events<span class="seg-count hidden" data-rep-count="events"></span></button>
           </div>
           <select id="rep-open" class="hidden" aria-label="Status">
             <option value="open" selected>Offene Meldungen</option>
@@ -164,7 +164,7 @@
             <button class="seg-btn active" data-pf="products">Produkte</button>
             <button class="seg-btn" data-pf="packages">Pakete</button>
             <button class="seg-btn" data-pf="access">Zugänge</button>
-            <button class="seg-btn" data-pf="ids">HAVIKO IDs</button>
+            <button class="seg-btn" data-pf="ids">haviko. IDs</button>
             <button class="seg-btn" data-pf="flags">Feature Flags</button>
             <button class="seg-btn" data-pf="branding">Icons und Bilder</button>
           </div>
@@ -268,7 +268,7 @@
       </div>
     </dialog>
     <dialog id="id-dialog" class="mfa-dialog sec-dialog" aria-labelledby="id-dialog-title">
-      <h2 id="id-dialog-title">HAVIKO ID sperren</h2>
+      <h2 id="id-dialog-title">haviko. ID sperren</h2>
       <p id="id-dialog-text" class="sec-dialog-text"></p>
       <label class="field" id="id-dialog-dur-field"><span>Dauer</span><select id="id-dialog-dur">
         <option value="1">24 Stunden</option><option value="7" selected>7 Tage</option><option value="30">30 Tage</option>

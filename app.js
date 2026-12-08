@@ -167,7 +167,7 @@ async function boot() {
 }
 
 const SUSPENSION_REASON_PRESETS = [
-  "Wiederholte Verstöße gegen die Haviko-Richtlinien",
+  "Wiederholte Verstöße gegen die haviko.-Richtlinien",
   "Falsche oder irreführende Angaben zum Restaurant",
   "Unangemessenes Verhalten gegenüber Gästen oder Support",
   "Verdacht auf Missbrauch der Plattform (Fake-Bestellungen, Betrug)",
@@ -1124,7 +1124,7 @@ async function openMfaSetup() {
       try { await authApi(`factors/${encodeURIComponent(factor.id)}`, "DELETE"); } catch {}
     }
     const stamp = new Date().toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
-    const data = await authApi("factors", "POST", { factor_type: "totp", friendly_name: `HAVIKO Admin ${stamp}`, issuer: "HAVIKO Admin" });
+    const data = await authApi("factors", "POST", { factor_type: "totp", friendly_name: `haviko. Admin ${stamp}`, issuer: "haviko. Admin" });
     mfa.enrollId = data.id;
     $("mfa-qr").src = data.totp.qr_code;
     $("mfa-qr").classList.remove("hidden");
@@ -1210,7 +1210,7 @@ $("back-button").addEventListener("click", () => {
 
 const REPORT_STATUS_LABEL = { pending: "Wird geprüft", reviewed: "Geprüft", dismissed: "Verworfen" };
 const rep = { view: "restaurants", token: 0, rows: [], flashTimer: null };
-const REP_PRODUCT = { links: "HAVIKO Links", short: "HAVIKO Short", events: "HAVIKO Events" };
+const REP_PRODUCT = { links: "haviko. Links", short: "haviko. Short", events: "haviko. Events" };
 const REP_NOUN = { links: "Linkseite", short: "Kurzlink", events: "Veranstaltung" };
 const REP_REASON = { spam: "Spam oder Werbung", scam: "Betrug oder Phishing", offensive: "Beleidigend oder hasserfüllt", illegal: "Illegale Inhalte", malware: "Schadsoftware oder Viren", other: "Etwas anderes" };
 const REP_RESOLUTION = { blocked: ["Gesperrt", "rejected"], unblocked: ["Entsperrt", "approved"], dismissed: ["Verworfen", "none"] };
@@ -1432,7 +1432,7 @@ function renderWebReports() {
     const t = repTitle(x);
     const status = x.blocked ? ["Gesperrt", "rejected"] : Number(x.reports_open) ? ["Offen", "pending"] : ["Erledigt", "none"];
     const owner = x.owner || {};
-    const ownerText = [owner.email, owner.haviko_id ? `HAVIKO ID ${owner.haviko_id}` : ""].filter(Boolean).join(" · ") || "nicht mehr vorhanden";
+    const ownerText = [owner.email, owner.haviko_id ? `haviko. ID ${owner.haviko_id}` : ""].filter(Boolean).join(" · ") || "nicht mehr vorhanden";
     const link = typeof x.link === "string" && REP_LINK_RE.test(x.link) ? x.link : "";
     return `<article class="appeal-row rep-card">
       <div class="appeal-row-top">
@@ -1498,7 +1498,7 @@ $("reports-refresh-button").addEventListener("click", () => loadReports({ quiet:
 const webState = { view: "sites", timer: null };
 const WEB_STATUS = { published: "Veröffentlicht", draft: "Entwurf", disabled: "Gesperrt" };
 const KIND_LABEL = { gastro: "Gastronomie", personal: "Persönlich", business: "Business" };
-const FEATURE_LABEL = { website_builder: "Website Builder (Anzahl)", site_subdomain: "Subdomain", menu_component: "Speisekarte", order_components: "Bestell-Bausteine", basic_site_analytics: "Statistik Basis", advanced_site_analytics: "Statistik erweitert", custom_domain: "Eigene Domain", remove_branding: "Ohne HAVIKO-Hinweis", custom_dashboards: "Eigene Dashboards", premium_templates: "Premium-Vorlagen", embed: "HAVIKO Embed", auto_reports: "Automatische Berichte" };
+const FEATURE_LABEL = { website_builder: "Website Builder (Anzahl)", site_subdomain: "Subdomain", menu_component: "Speisekarte", order_components: "Bestell-Bausteine", basic_site_analytics: "Statistik Basis", advanced_site_analytics: "Statistik erweitert", custom_domain: "Eigene Domain", remove_branding: "Ohne haviko.-Hinweis", custom_dashboards: "Eigene Dashboards", premium_templates: "Premium-Vorlagen", embed: "haviko. Embed", auto_reports: "Automatische Berichte" };
 const fmtBytes = (b) => b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e3) + " KB";
 const fmtDate = (d) => d ? new Date(d).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–";
 
@@ -1558,7 +1558,7 @@ function renderWebDomains(domains, blocks = null) {
       <span><b>${escapeHTML(d.hostname)}</b>${d.is_primary ? ` <small class="muted">Primär</small>` : ""}${d.last_error ? `<br><small class="muted">${escapeHTML(d.last_error)}</small>` : ""}</span>
       <span>${escapeHTML(d.site_slug)}<br><small class="muted">${WEB_STATUS[d.site_status] || ""}</small></span>
       <span><span class="badge status-${d.ownership_ok ? "approved" : "pending"}">${d.ownership_ok ? "Bestätigt" : "Offen"}</span></span>
-      <span><span class="badge status-${d.routing_ok ? "approved" : "pending"}">${d.routing_ok ? "Zeigt auf HAVIKO" : "Noch nicht"}</span></span>
+      <span><span class="badge status-${d.routing_ok ? "approved" : "pending"}">${d.routing_ok ? "Zeigt auf haviko." : "Noch nicht"}</span></span>
       <span>${fmtDate(d.last_check_at)}</span>
       <span><button class="secondary small" data-rmdomain="${escapeAttr(d.id)}" data-host="${escapeAttr(d.hostname)}">Entfernen</button> <button class="danger small" data-blockdomain="${escapeAttr(d.hostname)}">Sperren</button></span>
     </div>`).join("") + `</div>` : `<p class="muted">Noch keine eigenen Domains verbunden.</p>`) + domBlocksHTML(blocks);
@@ -1579,7 +1579,7 @@ function domBlocksHTML(blocks) {
   return `<h3 class="pf-h">Gesperrte Domains</h3>
     <form id="dom-block-form" class="pf-find"><input id="dom-block-host" type="text" placeholder="Domain sperren, z. B. beispiel.de (gilt auch für Subdomains)" autocomplete="off" required>
       <button class="danger small" type="submit">Domain sperren</button></form>
-    <p class="muted">Gesperrte Domains lassen sich weder mit einer Website verbinden noch über HAVIKO Domains bestellen. Verbundene Domains werden beim Sperren entfernt, der Inhaber der Website bekommt eine E-Mail.</p>
+    <p class="muted">Gesperrte Domains lassen sich weder mit einer Website verbinden noch über haviko. Domains bestellen. Verbundene Domains werden beim Sperren entfernt, der Inhaber der Website bekommt eine E-Mail.</p>
     ${blocks.length ? `<div class="web-table"><div class="web-row web-head dom-row"><span>Domain</span><span>Grund</span><span>Seit</span><span>Von</span><span></span></div>` + blocks.map((b) => `
       <div class="web-row dom-row"><span><b>${escapeHTML(b.hostname)}</b><br><small class="muted">inklusive Subdomains</small></span><span>${escapeHTML(b.reason)}</span>
         <span>${fmtDate(b.created_at)}</span><span><small>${escapeHTML(b.created_by || "")}</small></span>
@@ -1638,7 +1638,7 @@ const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website en
   restaurant_review_status: "Registrierung entschieden", feature_lock: "Funktion gesperrt", feature_unlock: "Funktion freigegeben",
   owner_credential_update: "Anmeldedaten geändert", review_delete: "Bewertung entfernt", customer_notice_failed: "Kunden-E-Mail fehlgeschlagen",
   haviko_form_block: "Formular gesperrt", haviko_form_unblock: "Formular freigegeben",
-  haviko_id_block: "HAVIKO ID gesperrt", haviko_id_unblock: "HAVIKO ID entsperrt", domain_block: "Domain gesperrt", domain_unblock: "Domain entsperrt",
+  haviko_id_block: "haviko. ID gesperrt", haviko_id_unblock: "haviko. ID entsperrt", domain_block: "Domain gesperrt", domain_unblock: "Domain entsperrt",
   haviki_block: "Haviki gesperrt", haviki_unblock: "Haviki entsperrt" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
@@ -1721,11 +1721,11 @@ async function renderPfIds() {
   const aal2 = tokenClaims().aal === "aal2";
   $("pf-content").innerHTML = `<div class="pf-access">
     ${aal2 ? "" : `<p class="id-note">${escapeHTML(ID_ERROR.second_factor_required)}</p>`}
-    <form id="id-find" class="pf-find"><input id="id-query" type="search" placeholder="Exakte E-Mail, HAVIKO ID (HV-…) oder Konto-ID" autocomplete="off" required>
+    <form id="id-find" class="pf-find"><input id="id-query" type="search" placeholder="Exakte E-Mail, haviko. ID (HV-…) oder Konto-ID" autocomplete="off" required>
       <button class="primary small" type="submit">Konto suchen</button></form>
-    <p class="muted">Gesucht wird nur exakt, jede Suche steht im Audit-Log. Eine gesperrte HAVIKO ID kann sich in keiner HAVIKO-App anmelden. Restaurants der Person laufen weiter.</p>
+    <p class="muted">Gesucht wird nur exakt, jede Suche steht im Audit-Log. Eine gesperrte haviko. ID kann sich in keiner haviko.-App anmelden. Restaurants der Person laufen weiter.</p>
     <div id="id-user"></div>
-    <h3 class="pf-h">Gesperrte HAVIKO IDs</h3><div id="id-list"><p class="muted">Lädt …</p></div></div>`;
+    <h3 class="pf-h">Gesperrte haviko. IDs</h3><div id="id-list"><p class="muted">Lädt …</p></div></div>`;
   $("id-find").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("id-user").innerHTML = `<p class="muted">Sucht …</p>`;
@@ -1734,7 +1734,7 @@ async function renderPfIds() {
       if (!users?.length) { $("id-user").innerHTML = `<p class="muted">Kein Konto gefunden.</p>`; return; }
       await idShowUser(users[0].user_id);
     } catch (err) {
-      $("id-user").innerHTML = `<p class="form-error">${escapeHTML(/invalid_query/.test(err.message) ? "Bitte die vollständige E-Mail-Adresse, HAVIKO ID oder Konto-ID eingeben." : idErrorText(err))}</p>`;
+      $("id-user").innerHTML = `<p class="form-error">${escapeHTML(/invalid_query/.test(err.message) ? "Bitte die vollständige E-Mail-Adresse, haviko. ID oder Konto-ID eingeben." : idErrorText(err))}</p>`;
     }
   });
   idLoadList();
@@ -1757,7 +1757,7 @@ async function idShowUser(userId) {
       <div class="id-haviki"><span><b>Haviki</b> · ${s.haviki ? `gesperrt ${escapeHTML(idUntilText(s.haviki))}: ${escapeHTML(s.haviki.reason)}` : "nutzbar"}</span>
         ${s.deleted ? "" : `<button class="secondary small" data-id-act="${s.haviki ? "haviki-unblock" : "haviki-block"}">${s.haviki ? "Haviki entsperren" : "Haviki sperren"}</button>`}</div>
       ${s.protected ? `<p class="muted">Super-Admin: kann nicht gesperrt werden.</p>` : s.self ? `<p class="muted">Das ist dein eigenes Konto.</p>` : s.deleted ? "" : `<div class="detail-actions">
-        ${s.blocked ? `<button class="secondary small" data-id-act="edit">Sperre ändern</button><button class="confirm small" data-id-act="unblock">Entsperren</button>` : `<button class="danger small" data-id-act="block">HAVIKO ID sperren</button>`}</div>`}
+        ${s.blocked ? `<button class="secondary small" data-id-act="edit">Sperre ändern</button><button class="confirm small" data-id-act="unblock">Entsperren</button>` : `<button class="danger small" data-id-act="block">haviko. ID sperren</button>`}</div>`}
       ${s.history?.length ? `<details class="id-hist"><summary>Verlauf (${s.history.length})</summary>${s.history.map((h) => `<p><small>${fmtDate(h.created_at)}: ${escapeHTML(h.reason)} · ${escapeHTML(idUntilText(h))}${h.lifted_at ? ` · aufgehoben ${fmtDate(h.lifted_at)}${h.lift_note ? ` (${escapeHTML(h.lift_note)})` : ""}` : ""}</small></p>`).join("")}</details>` : ""}
     </div>`;
     box.querySelectorAll("[data-id-act]").forEach((btn) => btn.addEventListener("click", () => idOpen(btn.dataset.idAct, s)));
@@ -1770,7 +1770,7 @@ async function idLoadList() {
     $("id-list").innerHTML = rows?.length ? `<div class="web-table"><div class="web-row web-head id-row"><span>Konto</span><span>Grund</span><span>Dauer</span><span>Seit</span><span></span></div>` + rows.map((r) => `
       <div class="web-row id-row"><span><b>${escapeHTML(r.display_name || r.email || r.user_id)}</b><br><small class="muted">${escapeHTML([r.email, r.haviko_id].filter(Boolean).join(" · "))}</small>${r.restaurants ? `<br><small class="muted">${r.restaurants === 1 ? "1 Restaurant läuft weiter" : `${r.restaurants} Restaurants laufen weiter`}</small>` : ""}</span>
         <span>${escapeHTML(r.reason)}</span><span>${escapeHTML(idUntilText(r))}</span><span>${fmtDate(r.created_at)}</span>
-        <span><button class="secondary small" data-id-open="${escapeAttr(r.user_id)}">Öffnen</button></span></div>`).join("") + `</div>` : `<p class="muted">Keine HAVIKO ID gesperrt.</p>`;
+        <span><button class="secondary small" data-id-open="${escapeAttr(r.user_id)}">Öffnen</button></span></div>`).join("") + `</div>` : `<p class="muted">Keine haviko. ID gesperrt.</p>`;
     $("id-list").querySelectorAll("[data-id-open]").forEach((btn) => btn.addEventListener("click", async () => {
       await idShowUser(btn.dataset.idOpen);
       $("id-user").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1783,13 +1783,13 @@ function idOpen(kind, s) {
   const name = s.display_name || s.email || "Diese Person";
   const unblock = kind === "unblock" || kind === "haviki-unblock";
   const haviki = kind.startsWith("haviki");
-  $("id-dialog-title").textContent = haviki ? (unblock ? "Haviki entsperren" : "Haviki sperren") : unblock ? "HAVIKO ID entsperren" : kind === "edit" ? "Sperre ändern" : "HAVIKO ID sperren";
+  $("id-dialog-title").textContent = haviki ? (unblock ? "Haviki entsperren" : "Haviki sperren") : unblock ? "haviko. ID entsperren" : kind === "edit" ? "Sperre ändern" : "haviko. ID sperren";
   $("id-dialog-text").textContent = haviki
     ? (unblock ? `${name} kann Haviki danach wieder nutzen und bekommt eine E-Mail dazu.`
-      : `${name} kann Haviki danach nicht mehr nutzen, alle anderen HAVIKO-Apps bleiben nutzbar. Die Person bekommt eine E-Mail mit Grund und Dauer.`)
+      : `${name} kann Haviki danach nicht mehr nutzen, alle anderen haviko.-Apps bleiben nutzbar. Die Person bekommt eine E-Mail mit Grund und Dauer.`)
     : unblock
-    ? `${name} kann sich danach wieder in allen HAVIKO-Apps anmelden und bekommt eine E-Mail dazu.`
-    : `${name} kann sich danach in keiner HAVIKO-App anmelden. Alle Anmeldungen werden beendet und Push-Geräte entfernt. Die Person bekommt eine E-Mail mit Grund, Dauer und dem Weg für Rückfragen.${s.restaurants?.length ? " Ihre Restaurants laufen weiter." : ""}`;
+    ? `${name} kann sich danach wieder in allen haviko.-Apps anmelden und bekommt eine E-Mail dazu.`
+    : `${name} kann sich danach in keiner haviko.-App anmelden. Alle Anmeldungen werden beendet und Push-Geräte entfernt. Die Person bekommt eine E-Mail mit Grund, Dauer und dem Weg für Rückfragen.${s.restaurants?.length ? " Ihre Restaurants laufen weiter." : ""}`;
   $("id-dialog-dur-field").classList.toggle("hidden", unblock);
   $("id-dialog-date-field").classList.add("hidden");
   $("id-dialog-dur").value = "7";
@@ -2038,7 +2038,7 @@ function renderPfPackages() {
 function renderPfAccess() {
   const accountProducts = pf.products.filter((p) => p.access_model === "account");
   $("pf-content").innerHTML = `<div class="pf-access">
-    <form id="pf-find" class="pf-find"><input id="pf-query" type="search" placeholder="Exakte E-Mail, HAVIKO ID (HV-…) oder Konto-ID" autocomplete="off" required>
+    <form id="pf-find" class="pf-find"><input id="pf-query" type="search" placeholder="Exakte E-Mail, haviko. ID (HV-…) oder Konto-ID" autocomplete="off" required>
       <button class="primary small" type="submit">Konto suchen</button></form>
     <p class="muted">Gesucht wird nur exakt (keine Teilsuche). Jede Suche steht im Audit-Log.</p>
     <div id="pf-user"></div>
@@ -2193,8 +2193,8 @@ const SEC_KEY_KIND = { email: "E-Mail", ip: "IP-Adresse", account: "Konto", code
 const SEC_KIND = { text: "Text", image: "Bild" };
 const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
   haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center",
-  haviko_short: "HAVIKO Short", haviko_links: "HAVIKO Links", haviko_events: "HAVIKO Events", image_review: "Bildprüfung",
-  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon", haviko_id: "HAVIKO ID", domain_block: "Domain-Sperrliste", haviki: "Haviki" };
+  haviko_short: "haviko. Short", haviko_links: "haviko. Links", haviko_events: "haviko. Events", image_review: "Bildprüfung",
+  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon", haviko_id: "haviko. ID", domain_block: "Domain-Sperrliste", haviki: "Haviki" };
 const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload", forms: "Formular", business: "Restaurant-Inhalt" };
 const SEC_CATEGORY = {
   sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",
@@ -2212,7 +2212,7 @@ const SEC_STATUS = {
 const SEC_METRIC = {
   moderation: ["Ablehnungen", "Prüf-KI-Ablehnungen", "Ablehnung", "Ablehnungen"],
   locks: ["Sperren", "Sperren", "Sperre", "Sperren"],
-  accounts: ["HAVIKO IDs", "Neue HAVIKO IDs", "neue HAVIKO ID", "neue HAVIKO IDs"],
+  accounts: ["haviko. IDs", "Neue haviko. IDs", "neue haviko. ID", "neue haviko. IDs"],
   reports: ["Meldungen", "Meldungen", "Meldung", "Meldungen"],
   devices: ["Gerätewechsel", "Gerätewechsel-Anfragen", "Anfrage", "Anfragen"]
 };
@@ -2275,7 +2275,7 @@ function secAlertCopy(a) {
     return {
       title: a.level === "critical" ? `Dateispeicher fast voll: ${secPct(a.value)} belegt` : `Dateispeicher zu ${secPct(a.value)} belegt`,
       short: `Dateispeicher zu ${secPct(a.value)} belegt`,
-      text: `${secSize(a.used)} von ${secSize(a.global)} für Dateien in HAVIKO IDs. ${a.level === "critical"
+      text: `${secSize(a.used)} von ${secSize(a.global)} für Dateien in haviko. IDs. ${a.level === "critical"
         ? "Bei 100 % können keine neuen Dateien mehr gesichert werden."
         : `Hinweis ab ${secPct(a.threshold, 1)}, Warnung ab ${secPct(a.critical_at ?? 0.9, 1)}.`}`
     };
@@ -2324,7 +2324,7 @@ const MAIL_KIND = { restaurant_suspended: "Restaurant gesperrt", restaurant_unsu
   registration_approved: "Registrierung angenommen", registration_rejected: "Registrierung abgelehnt", feature_locked: "Funktion gesperrt", feature_unlocked: "Funktion freigegeben",
   credentials_changed: "Anmeldedaten geändert", review_removed: "Bewertung entfernt", image_rejected: "Bild abgelehnt", avatar_rejected: "Profilbild abgelehnt",
   site_disabled: "Website gesperrt", site_enabled: "Website entsperrt", domain_removed: "Domain entfernt", content_blocked: "Inhalt gesperrt", content_unblocked: "Inhalt freigegeben",
-  access_granted: "Zugang freigeschaltet", access_revoked: "Zugang beendet", id_blocked: "HAVIKO ID gesperrt", id_unblocked: "HAVIKO ID entsperrt",
+  access_granted: "Zugang freigeschaltet", access_revoked: "Zugang beendet", id_blocked: "haviko. ID gesperrt", id_unblocked: "haviko. ID entsperrt",
   haviki_blocked: "Haviki gesperrt", haviki_unblocked: "Haviki entsperrt" };
 const MAIL_STATUS = { sent: ["Versendet", "approved"], partial: ["Teilweise", "pending"], failed: ["Fehlgeschlagen", "rejected"], pending: ["Wartet", "pending"], sending: ["Wird gesendet", "pending"], skipped: ["Ohne Empfänger", "rejected"] };
 function renderSecMails(rows) {
@@ -2436,7 +2436,7 @@ function renderSecOverview() {
   const cards = [
     ["shield", "Prüf-KI-Ablehnungen", secNum(mod[r]), `${label} · Text ${secNum(kinds.text)} · Bild ${secNum(kinds.image)}`],
     ["lock", "Sperren", secNum(locks[r]), `${label} · ${secNum(locks.active)} jetzt aktiv`],
-    ["user", "Neue HAVIKO IDs", secNum(acc[r]), `${label} · ${secNum(acc.total)} insgesamt`],
+    ["user", "Neue haviko. IDs", secNum(acc[r]), `${label} · ${secNum(acc.total)} insgesamt`],
     ["inbox", "Offene Vorgänge", secNum(openTotal), openTotal ? "Meldungen, Widersprüche, Gerätewechsel" : "nichts offen"],
     ["database", "Dateispeicher", secPct(st.share, 1), `${secSize(st.used)} von ${secSize(st.global)}`],
     ["chip", "Prüf-KI-Aufrufe", Number(cost.estimate_24h) ? `ca. ${secNum(cost.estimate_24h)}` : "0", "letzte 24 h · geschätzt"]
@@ -2466,7 +2466,7 @@ function renderSecOverview() {
         <ul class="sec-open">${openParts.map(([t, n, tab]) => `<li><span>${escapeHTML(t)}</span><b class="${Number(n) ? "has" : ""}">${secNum(n)}</b>${tab && Number(n) ? `<button class="secondary small" data-open-tab="${tab}">Öffnen</button>` : "<i></i>"}</li>`).join("")}</ul>
       </section>
       <section class="sec-card sec-wide">
-        <h3>Dateispeicher in HAVIKO IDs</h3>
+        <h3>Dateispeicher in haviko. IDs</h3>
         <div class="sec-meter sec-meter--${stLevel}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${meterPct.toFixed(1)}" aria-label="Belegung des globalen Datei-Limits">
           <span class="sec-meter-fill" style="width:${meterPct}%"></span>
           <i class="sec-meter-mark" style="left:${warnAt}%" title="Hinweis ab ${warnAt} %"></i><i class="sec-meter-mark" style="left:${critAt}%" title="Warnung ab ${critAt} %"></i>
@@ -2477,7 +2477,7 @@ function renderSecOverview() {
           : `<p class="muted sec-empty">Noch keine Dateien gesichert.</p>`}
       </section>
     </div>
-    <p class="sec-foot">So wird gezählt: Sperren werden je Schlüssel nur mit dem letzten Stand gespeichert, ältere Sperren desselben Schlüssels fehlen (Werte sind eine Untergrenze). Prüf-KI-Aufrufe werden nicht einzeln gespeichert; die Zahl ist eine Schätzung aus Ratenzählern, Ablehnungen und gesicherten Dateien. Ablehnungen, neue HAVIKO IDs und Speicher sind genaue Werte. Stand ${escapeHTML(fmtDate(o.generated_at))}.</p>`;
+    <p class="sec-foot">So wird gezählt: Sperren werden je Schlüssel nur mit dem letzten Stand gespeichert, ältere Sperren desselben Schlüssels fehlen (Werte sind eine Untergrenze). Prüf-KI-Aufrufe werden nicht einzeln gespeichert; die Zahl ist eine Schätzung aus Ratenzählern, Ablehnungen und gesicherten Dateien. Ablehnungen, neue haviko. IDs und Speicher sind genaue Werte. Stand ${escapeHTML(fmtDate(o.generated_at))}.</p>`;
 
   $("sec-metric").querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => {
     sec.metric = b.dataset.metric;
@@ -2783,7 +2783,7 @@ function secImgWhere(x) {
   if (x.source === "avatar") {
     const u = x.user || {};
     if (!u.id) return "Konto nicht mehr vorhanden";
-    return [u.email, u.haviko_id ? `HAVIKO ID ${u.haviko_id}` : ""].filter(Boolean).join(" · ") || "HAVIKO ID";
+    return [u.email, u.haviko_id ? `haviko. ID ${u.haviko_id}` : ""].filter(Boolean).join(" · ") || "haviko. ID";
   }
   const r = x.restaurant;
   return r ? `${r.name || "Restaurant"}${r.code ? ` (${r.code})` : ""}` : "Restaurant nicht mehr vorhanden";
@@ -2993,7 +2993,7 @@ function renderSecSettings(data) {
       <div class="sec-grid">
         <section class="sec-card">
           <div class="sec-card-head"><h3 class="sec-h-ic">${secIcon("database", 16)} Dateispeicher</h3><span class="sec-now">Jetzt ${escapeHTML(secPct(cur.storage_share, 1))}</span></div>
-          <p class="sec-thr-desc">Anteil am gemeinsamen Datei-Limit aller HAVIKO IDs (${escapeHTML(secSize(cur.storage_global))}).</p>
+          <p class="sec-thr-desc">Anteil am gemeinsamen Datei-Limit aller haviko. IDs (${escapeHTML(secSize(cur.storage_global))}).</p>
           <div class="sec-thr-row">
             ${secThrField("thr-sw", "Hinweis ab", secPctInput(t.storage_warn), "%", `Standard ${secPctInput(d.storage_warn)} %`)}
             ${secThrField("thr-sc", "Warnung ab", secPctInput(t.storage_critical), "%", `Standard ${secPctInput(d.storage_critical)} %`)}
