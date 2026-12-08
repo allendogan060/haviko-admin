@@ -1593,7 +1593,8 @@ const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website en
   restaurant_deactivate: "Freischaltung aufgehoben", appeal_upheld: "Widerspruch abgelehnt", appeal_overturned: "Widerspruch angenommen",
   restaurant_review_status: "Registrierung entschieden", feature_lock: "Funktion gesperrt", feature_unlock: "Funktion freigegeben",
   owner_credential_update: "Anmeldedaten geändert", review_delete: "Bewertung entfernt", customer_notice_failed: "Kunden-E-Mail fehlgeschlagen",
-  haviko_form_block: "Formular gesperrt", haviko_form_unblock: "Formular freigegeben" };
+  haviko_form_block: "Formular gesperrt", haviko_form_unblock: "Formular freigegeben",
+  haviko_id_block: "HAVIKO ID gesperrt", haviko_id_unblock: "HAVIKO ID entsperrt" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
@@ -1644,6 +1645,7 @@ async function loadPlatform() {
     if (v === "products") renderPfProducts();
     if (v === "packages") renderPfPackages();
     if (v === "access") renderPfAccess();
+    if (v === "ids") await renderPfIds();
     if (v === "flags") await renderPfFlags();
     if (v === "branding") await renderPfBranding();
   } catch (error) {
@@ -1652,9 +1654,138 @@ async function loadPlatform() {
   }
 }
 
+/* ---------- HAVIKO IDs sperren und entsperren ---------- */
+// Exakte Suche wie bei Zugänge (admin_haviko_find_user), Status über admin_haviko_id_status. Sperren und Entsperren über
+// die Edge Function admin-haviko-id: Anmeldesperre, Ende aller Sitzungen, Push-Geräte, Audit-Log, E-Mail an die Person.
+// Nur mit zweitem Faktor, nie für Super-Admins und das eigene Konto (serverseitig geprüft).
+const ID_ERROR = {
+  second_factor_required: "Sperren und Entsperren geht nur mit zweitem Faktor. Richte oben rechts die Authenticator-App ein und melde dich danach mit Code an.",
+  self_block: "Dein eigenes Konto kannst du nicht sperren.",
+  protected_account: "Super-Admins können nicht gesperrt werden.",
+  reason_required: "Bitte einen Grund mit mindestens 5 Zeichen angeben.",
+  invalid_until: "Das Ende muss mindestens 10 Minuten und höchstens 5 Jahre in der Zukunft liegen.",
+  not_found: "Dieses Konto gibt es nicht mehr.",
+  note_too_long: "Die Notiz ist zu lang (höchstens 500 Zeichen).",
+  access_denied: "Dafür fehlt die Berechtigung.",
+};
+const idState = { pending: null };
+const idErrorText = (e) => ID_ERROR[e?.message] || (missingFn(e) ? PF_MIGRATION : "Das hat nicht geklappt. Bitte erneut versuchen.");
+const idUntilText = (b) => (b.until ? `bis ${fmtDate(b.until)}` : "unbegrenzt");
+
+async function renderPfIds() {
+  const aal2 = tokenClaims().aal === "aal2";
+  $("pf-content").innerHTML = `<div class="pf-access">
+    ${aal2 ? "" : `<p class="id-note">${escapeHTML(ID_ERROR.second_factor_required)}</p>`}
+    <form id="id-find" class="pf-find"><input id="id-query" type="search" placeholder="Exakte E-Mail, HAVIKO ID (HV-…) oder Konto-ID" autocomplete="off" required>
+      <button class="primary small" type="submit">Konto suchen</button></form>
+    <p class="muted">Gesucht wird nur exakt, jede Suche steht im Audit-Log. Eine gesperrte HAVIKO ID kann sich in keiner HAVIKO-App anmelden. Restaurants der Person laufen weiter.</p>
+    <div id="id-user"></div>
+    <h3 class="pf-h">Gesperrte HAVIKO IDs</h3><div id="id-list"><p class="muted">Lädt …</p></div></div>`;
+  $("id-find").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("id-user").innerHTML = `<p class="muted">Sucht …</p>`;
+    try {
+      const users = await rpc("admin_haviko_find_user", { p_query: $("id-query").value.trim() });
+      if (!users?.length) { $("id-user").innerHTML = `<p class="muted">Kein Konto gefunden.</p>`; return; }
+      await idShowUser(users[0].user_id);
+    } catch (err) {
+      $("id-user").innerHTML = `<p class="form-error">${escapeHTML(/invalid_query/.test(err.message) ? "Bitte die vollständige E-Mail-Adresse, HAVIKO ID oder Konto-ID eingeben." : idErrorText(err))}</p>`;
+    }
+  });
+  idLoadList();
+}
+
+async function idShowUser(userId) {
+  const box = $("id-user");
+  try {
+    const s = await rpc("admin_haviko_id_status", { p_user_id: userId });
+    const b = s.block;
+    const rest = s.restaurants || [];
+    const restText = rest.length ? `${rest.length === 1 ? "Inhaber von 1 Restaurant" : `Inhaber von ${rest.length} Restaurants`}: ${rest.slice(0, 5).map((r) => r.name).join(", ")}${rest.length > 5 ? " …" : ""}. `
+      + `${s.blocked ? "Sie laufen trotz Sperre weiter" : "Sie laufen bei einer Sperre weiter"}, Team und Gäste sind nicht betroffen. Restaurants sperrst du getrennt unter Restaurants.` : "";
+    box.innerHTML = `<div class="pf-usercard id-card${s.blocked ? " is-blocked" : ""}">
+      <div class="id-head"><div><b>${escapeHTML(s.display_name || s.email || "Konto")}</b><br><small class="muted">${escapeHTML([s.email, s.haviko_id, s.user_id].filter(Boolean).join(" · "))}</small>
+        <br><small class="muted">Seit ${fmtDate(s.created_at)}${s.last_sign_in_at ? ` · zuletzt angemeldet ${fmtDate(s.last_sign_in_at)}` : ""}</small></div>
+        <span class="badge status-${s.blocked ? "rejected" : "approved"}">${s.blocked ? "Gesperrt" : s.deleted ? "Gelöscht" : "Aktiv"}</span></div>
+      ${b ? `<div class="id-block"><p><b>Grund:</b> ${escapeHTML(b.reason)}</p><p class="muted">Gesperrt ${escapeHTML(idUntilText(b))} · seit ${fmtDate(b.created_at)}${b.created_by ? ` von ${escapeHTML(b.created_by)}` : ""}</p></div>` : ""}
+      ${restText ? `<p class="id-rest">${escapeHTML(restText)}</p>` : ""}
+      ${s.protected ? `<p class="muted">Super-Admin: kann nicht gesperrt werden.</p>` : s.self ? `<p class="muted">Das ist dein eigenes Konto.</p>` : s.deleted ? "" : `<div class="detail-actions">
+        ${s.blocked ? `<button class="secondary small" data-id-act="edit">Sperre ändern</button><button class="confirm small" data-id-act="unblock">Entsperren</button>` : `<button class="danger small" data-id-act="block">HAVIKO ID sperren</button>`}</div>`}
+      ${s.history?.length ? `<details class="id-hist"><summary>Verlauf (${s.history.length})</summary>${s.history.map((h) => `<p><small>${fmtDate(h.created_at)}: ${escapeHTML(h.reason)} · ${escapeHTML(idUntilText(h))}${h.lifted_at ? ` · aufgehoben ${fmtDate(h.lifted_at)}${h.lift_note ? ` (${escapeHTML(h.lift_note)})` : ""}` : ""}</small></p>`).join("")}</details>` : ""}
+    </div>`;
+    box.querySelectorAll("[data-id-act]").forEach((btn) => btn.addEventListener("click", () => idOpen(btn.dataset.idAct, s)));
+  } catch (err) { box.innerHTML = `<p class="form-error">${escapeHTML(idErrorText(err))}</p>`; }
+}
+
+async function idLoadList() {
+  try {
+    const rows = await rpc("admin_haviko_id_blocks", { p_limit: 100, p_active_only: true });
+    $("id-list").innerHTML = rows?.length ? `<div class="web-table"><div class="web-row web-head id-row"><span>Konto</span><span>Grund</span><span>Dauer</span><span>Seit</span><span></span></div>` + rows.map((r) => `
+      <div class="web-row id-row"><span><b>${escapeHTML(r.display_name || r.email || r.user_id)}</b><br><small class="muted">${escapeHTML([r.email, r.haviko_id].filter(Boolean).join(" · "))}</small>${r.restaurants ? `<br><small class="muted">${r.restaurants === 1 ? "1 Restaurant läuft weiter" : `${r.restaurants} Restaurants laufen weiter`}</small>` : ""}</span>
+        <span>${escapeHTML(r.reason)}</span><span>${escapeHTML(idUntilText(r))}</span><span>${fmtDate(r.created_at)}</span>
+        <span><button class="secondary small" data-id-open="${escapeAttr(r.user_id)}">Öffnen</button></span></div>`).join("") + `</div>` : `<p class="muted">Keine HAVIKO ID gesperrt.</p>`;
+    $("id-list").querySelectorAll("[data-id-open]").forEach((btn) => btn.addEventListener("click", async () => {
+      await idShowUser(btn.dataset.idOpen);
+      $("id-user").scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+  } catch (err) { $("id-list").innerHTML = `<p class="muted">${escapeHTML(idErrorText(err))}</p>`; }
+}
+
+function idOpen(kind, s) {
+  idState.pending = { kind, user: s };
+  const name = s.display_name || s.email || "Diese Person";
+  const unblock = kind === "unblock";
+  $("id-dialog-title").textContent = unblock ? "HAVIKO ID entsperren" : kind === "edit" ? "Sperre ändern" : "HAVIKO ID sperren";
+  $("id-dialog-text").textContent = unblock
+    ? `${name} kann sich danach wieder in allen HAVIKO-Apps anmelden und bekommt eine E-Mail dazu.`
+    : `${name} kann sich danach in keiner HAVIKO-App anmelden. Alle Anmeldungen werden beendet und Push-Geräte entfernt. Die Person bekommt eine E-Mail mit Grund, Dauer und dem Weg für Rückfragen.${s.restaurants?.length ? " Ihre Restaurants laufen weiter." : ""}`;
+  $("id-dialog-dur-field").classList.toggle("hidden", unblock);
+  $("id-dialog-date-field").classList.add("hidden");
+  $("id-dialog-dur").value = "7";
+  const tomorrow = new Date(Date.now() + 86400000);
+  $("id-dialog-date").min = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+  $("id-dialog-date").value = "";
+  $("id-dialog-label").textContent = unblock ? "Notiz (optional, steht im Audit-Log)" : "Grund (steht in der E-Mail an die Person und im Audit-Log)";
+  $("id-dialog-reason").value = kind === "edit" ? (s.block?.reason || "") : "";
+  $("id-dialog-error").classList.add("hidden");
+  $("id-dialog-confirm").textContent = unblock ? "Entsperren" : kind === "edit" ? "Änderung speichern" : "Sperren";
+  $("id-dialog-confirm").className = unblock ? "primary" : "primary is-danger";
+  $("id-dialog").showModal();
+  $("id-dialog-reason").focus();
+}
+
+$("id-dialog-dur")?.addEventListener("change", () => $("id-dialog-date-field").classList.toggle("hidden", $("id-dialog-dur").value !== "date"));
+$("id-dialog-cancel")?.addEventListener("click", () => $("id-dialog").close());
+$("id-dialog-confirm")?.addEventListener("click", async () => {
+  const p = idState.pending;
+  if (!p) return;
+  const fail = (t) => { $("id-dialog-error").textContent = t; $("id-dialog-error").classList.remove("hidden"); };
+  const text = $("id-dialog-reason").value.trim();
+  let until = null;
+  if (p.kind !== "unblock") {
+    if (text.length < 5) return fail(ID_ERROR.reason_required);
+    const d = $("id-dialog-dur").value;
+    if (d === "date") {
+      if (!$("id-dialog-date").value) return fail("Bitte ein Datum wählen.");
+      until = new Date(`${$("id-dialog-date").value}T23:59:59`).toISOString();
+    } else if (d) until = new Date(Date.now() + Number(d) * 86400000).toISOString();
+  }
+  const btn = $("id-dialog-confirm");
+  btn.disabled = true;
+  try {
+    await invokeFunction("admin-haviko-id", p.kind === "unblock"
+      ? { action: "unblock", user_id: p.user.user_id, note: text || null }
+      : { action: "block", user_id: p.user.user_id, reason: text, until });
+    $("id-dialog").close();
+    await idShowUser(p.user.user_id);
+    idLoadList();
+  } catch (e) { fail(idErrorText(e)); }
+  finally { btn.disabled = false; }
+});
+
 /* ---------- Icons und Bilder (Kategorie-Icons, App-Icons, App-Vorschaubilder) ---------- */
 // Überschreibungen aus admin_catalog_branding_list; Ändern über die Edge Function admin-catalog-branding
-// (prüft und speichert Bilder, schreibt branding.json für Studio, HAVIKO Apps und die Studio-App).
+// (prüft und speichert Bilder; Studio, HAVIKO Apps und die Studio-App lesen über die RPC haviko_catalog_branding).
 const BR_CATEGORIES = [["web", "Web und Verkauf", "web"], ["office", "Büro und Organisation", "office"], ["learn", "Lernen", "education"],
   ["creative", "Kreativ", "creative"], ["tools", "Werkzeuge", "essentials"], ["ai", "Künstliche Intelligenz", "ai"]];
 const BR_THUMB_BASE = "https://studio.haviko.de/img/thumbs/";
@@ -2009,7 +2140,7 @@ const SEC_KIND = { text: "Text", image: "Bild" };
 const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
   haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center",
   haviko_short: "HAVIKO Short", haviko_links: "HAVIKO Links", haviko_events: "HAVIKO Events", image_review: "Bildprüfung",
-  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon" };
+  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon", haviko_id: "HAVIKO ID" };
 const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload", forms: "Formular", business: "Restaurant-Inhalt" };
 const SEC_CATEGORY = {
   sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",

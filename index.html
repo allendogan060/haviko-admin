@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <title>Haviko Admin</title>
-  <link rel="stylesheet" href="./styles.css?v=10">
+  <link rel="stylesheet" href="./styles.css?v=11">
   <script src="./access.js?v=1"></script>
   <link rel="stylesheet" href="/haviko-app.css?v=1">
 </head>
@@ -163,6 +163,7 @@
             <button class="seg-btn active" data-pf="products">Produkte</button>
             <button class="seg-btn" data-pf="packages">Pakete</button>
             <button class="seg-btn" data-pf="access">Zugänge</button>
+            <button class="seg-btn" data-pf="ids">HAVIKO IDs</button>
             <button class="seg-btn" data-pf="flags">Feature Flags</button>
             <button class="seg-btn" data-pf="branding">Icons und Bilder</button>
           </div>
@@ -264,6 +265,20 @@
         <button type="button" class="primary" id="br-save" disabled>Speichern</button>
       </div>
     </dialog>
+    <dialog id="id-dialog" class="mfa-dialog sec-dialog" aria-labelledby="id-dialog-title">
+      <h2 id="id-dialog-title">HAVIKO ID sperren</h2>
+      <p id="id-dialog-text" class="sec-dialog-text"></p>
+      <label class="field" id="id-dialog-dur-field"><span>Dauer</span><select id="id-dialog-dur">
+        <option value="1">24 Stunden</option><option value="7" selected>7 Tage</option><option value="30">30 Tage</option>
+        <option value="date">Bis zu einem Datum</option><option value="">Unbegrenzt</option></select></label>
+      <label class="field hidden" id="id-dialog-date-field"><span>Gesperrt bis einschließlich</span><input type="date" id="id-dialog-date"></label>
+      <label class="field"><span id="id-dialog-label">Grund</span><textarea id="id-dialog-reason" class="mod-reason" rows="3" maxlength="500" autocomplete="off"></textarea></label>
+      <p class="form-error hidden" id="id-dialog-error" role="alert"></p>
+      <div class="mfa-actions">
+        <button type="button" class="secondary" id="id-dialog-cancel">Abbrechen</button>
+        <button type="button" class="primary is-danger" id="id-dialog-confirm">Sperren</button>
+      </div>
+    </dialog>
     <dialog id="mod-dialog" class="mfa-dialog sec-dialog" aria-labelledby="mod-dialog-title">
       <h2 id="mod-dialog-title">Entscheidung</h2>
       <p id="mod-dialog-text" class="sec-dialog-text"></p>
@@ -282,6 +297,6 @@
   </div>
 
   <script src="./catalog-icons.js?v=1"></script>
-  <script src="./app.js?v=10"></script>
+  <script src="./app.js?v=11"></script>
 </body>
 </html>
