@@ -1519,7 +1519,10 @@ async function loadWebsites() {
       ["Workspaces", ov.workspaces.gastro + ov.workspaces.personal + ov.workspaces.business, `${ov.workspaces.gastro} Gastro · ${ov.workspaces.personal} persönlich · ${ov.workspaces.business} Business`]
     ].map(([t, n, sub]) => `<div class="web-stat"><span>${escapeHTML(t)}</span><b>${escapeHTML(String(n))}</b><small>${escapeHTML(sub)}</small></div>`).join("");
     if (v === "sites") renderWebSites(await rpc("admin_list_sites", { p_query: $("web-search").value.trim() || null, p_status: $("web-status").value || null }) || []);
-    if (v === "domains") renderWebDomains(await rpc("admin_list_domains") || []);
+    if (v === "domains") {
+      const [list, blocks] = await Promise.all([rpc("admin_list_domains"), rpc("admin_domain_blocks", { p_active_only: true }).catch(() => null)]);
+      renderWebDomains(list || [], blocks);
+    }
     if (v === "flags") renderWebFlags(await rpc("admin_list_plan_features") || []);
     if (v === "audit") renderWebAudit(await rpc("admin_audit_log", { p_limit: 300 }) || []);
   } catch (error) {
@@ -1549,20 +1552,61 @@ function renderWebSites(sites) {
   }));
 }
 
-function renderWebDomains(domains) {
-  $("web-content").innerHTML = domains.length ? `<div class="web-table"><div class="web-row web-head"><span>Domain</span><span>Website</span><span>Eigentum</span><span>DNS / SSL-Ziel</span><span>Zuletzt geprüft</span><span>Aktion</span></div>` + domains.map((d) => `
+function renderWebDomains(domains, blocks = null) {
+  $("web-content").innerHTML = (domains.length ? `<div class="web-table"><div class="web-row web-head"><span>Domain</span><span>Website</span><span>Eigentum</span><span>DNS / SSL-Ziel</span><span>Zuletzt geprüft</span><span>Aktion</span></div>` + domains.map((d) => `
     <div class="web-row">
       <span><b>${escapeHTML(d.hostname)}</b>${d.is_primary ? ` <small class="muted">Primär</small>` : ""}${d.last_error ? `<br><small class="muted">${escapeHTML(d.last_error)}</small>` : ""}</span>
       <span>${escapeHTML(d.site_slug)}<br><small class="muted">${WEB_STATUS[d.site_status] || ""}</small></span>
       <span><span class="badge status-${d.ownership_ok ? "approved" : "pending"}">${d.ownership_ok ? "Bestätigt" : "Offen"}</span></span>
       <span><span class="badge status-${d.routing_ok ? "approved" : "pending"}">${d.routing_ok ? "Zeigt auf HAVIKO" : "Noch nicht"}</span></span>
       <span>${fmtDate(d.last_check_at)}</span>
-      <span><button class="danger small" data-rmdomain="${escapeAttr(d.id)}" data-host="${escapeAttr(d.hostname)}">Entfernen</button></span>
-    </div>`).join("") + `</div>` : `<p class="muted">Noch keine eigenen Domains verbunden.</p>`;
+      <span><button class="secondary small" data-rmdomain="${escapeAttr(d.id)}" data-host="${escapeAttr(d.hostname)}">Entfernen</button> <button class="danger small" data-blockdomain="${escapeAttr(d.hostname)}">Sperren</button></span>
+    </div>`).join("") + `</div>` : `<p class="muted">Noch keine eigenen Domains verbunden.</p>`) + domBlocksHTML(blocks);
   $("web-content").querySelectorAll("[data-rmdomain]").forEach((b) => b.addEventListener("click", async () => {
     const reason = prompt(`Domain ${b.dataset.host} entfernen (z. B. Missbrauch, Inhaberwechsel). Grund:`);
     if (!reason || !reason.trim()) return;
     try { await rpc("admin_remove_domain", { p_domain_id: b.dataset.rmdomain, p_reason: reason.trim() }); loadWebsites(); } catch (e) { alert(e.message); }
+  }));
+  domBindBlocks();
+}
+
+/* ---------- Domain-Sperrliste (admin_domain_block / admin_domain_unblock) ---------- */
+// Gesperrte Domains (samt Subdomains) lassen sich nicht verbinden oder bestellen. Beim Sperren werden verbundene
+// Domains entfernt (Audit-Log domain_remove, E-Mail an den Inhaber der Website).
+const DOM_ERROR = { invalid_hostname: "Bitte eine gültige Domain eingeben, z. B. beispiel.de.", reason_required: "Bitte eine Begründung mit mindestens 5 Zeichen eingeben.", note_too_long: "Die Notiz ist zu lang (höchstens 500 Zeichen)." };
+function domBlocksHTML(blocks) {
+  if (blocks === null) return `<h3 class="pf-h">Gesperrte Domains</h3><p class="muted">Die Sperrliste ist gerade nicht erreichbar.</p>`;
+  return `<h3 class="pf-h">Gesperrte Domains</h3>
+    <form id="dom-block-form" class="pf-find"><input id="dom-block-host" type="text" placeholder="Domain sperren, z. B. beispiel.de (gilt auch für Subdomains)" autocomplete="off" required>
+      <button class="danger small" type="submit">Domain sperren</button></form>
+    <p class="muted">Gesperrte Domains lassen sich weder mit einer Website verbinden noch über HAVIKO Domains bestellen. Verbundene Domains werden beim Sperren entfernt, der Inhaber der Website bekommt eine E-Mail.</p>
+    ${blocks.length ? `<div class="web-table"><div class="web-row web-head dom-row"><span>Domain</span><span>Grund</span><span>Seit</span><span>Von</span><span></span></div>` + blocks.map((b) => `
+      <div class="web-row dom-row"><span><b>${escapeHTML(b.hostname)}</b><br><small class="muted">inklusive Subdomains</small></span><span>${escapeHTML(b.reason)}</span>
+        <span>${fmtDate(b.created_at)}</span><span><small>${escapeHTML(b.created_by || "")}</small></span>
+        <span><button class="secondary small" data-unblockdomain="${escapeAttr(b.hostname)}">Entsperren</button></span></div>`).join("") + `</div>` : `<p class="muted">Keine Domain gesperrt.</p>`}`;
+}
+function domBlockAsk(host) {
+  modOpen({ title: `Domain ${host} sperren`, danger: true, confirm: "Sperren",
+    text: "Die Domain und alle Subdomains lassen sich danach nicht mehr verbinden oder bestellen. Ist sie mit einer Website verbunden, wird sie entfernt und der Inhaber bekommt eine E-Mail mit der Begründung.",
+    label: "Begründung (Pflichtfeld, steht im Audit-Log und in der E-Mail an den Inhaber)",
+    run: async (reason) => {
+      if (reason.length < 5) throw new Error(DOM_ERROR.reason_required);
+      try { await rpc("admin_domain_block", { p_hostname: host, p_reason: reason }); }
+      catch (e) { throw DOM_ERROR[e.message] ? new Error(DOM_ERROR[e.message]) : e; }
+      loadWebsites();
+    } });
+}
+function domBindBlocks() {
+  $("dom-block-form")?.addEventListener("submit", (e) => { e.preventDefault(); const h = $("dom-block-host").value.trim(); if (h) domBlockAsk(h); });
+  $("web-content").querySelectorAll("[data-blockdomain]").forEach((b) => b.addEventListener("click", () => domBlockAsk(b.dataset.blockdomain)));
+  $("web-content").querySelectorAll("[data-unblockdomain]").forEach((b) => b.addEventListener("click", () => {
+    modOpen({ title: `Domain ${b.dataset.unblockdomain} entsperren`, required: false, confirm: "Entsperren",
+      text: "Die Domain lässt sich danach wieder verbinden und bestellen. Bereits entfernte Verbindungen bleiben entfernt.",
+      run: async (note) => {
+        try { await rpc("admin_domain_unblock", { p_hostname: b.dataset.unblockdomain, p_note: note || null }); }
+        catch (e) { throw DOM_ERROR[e.message] ? new Error(DOM_ERROR[e.message]) : e; }
+        loadWebsites();
+      } });
   }));
 }
 
@@ -1594,7 +1638,8 @@ const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website en
   restaurant_review_status: "Registrierung entschieden", feature_lock: "Funktion gesperrt", feature_unlock: "Funktion freigegeben",
   owner_credential_update: "Anmeldedaten geändert", review_delete: "Bewertung entfernt", customer_notice_failed: "Kunden-E-Mail fehlgeschlagen",
   haviko_form_block: "Formular gesperrt", haviko_form_unblock: "Formular freigegeben",
-  haviko_id_block: "HAVIKO ID gesperrt", haviko_id_unblock: "HAVIKO ID entsperrt" };
+  haviko_id_block: "HAVIKO ID gesperrt", haviko_id_unblock: "HAVIKO ID entsperrt", domain_block: "Domain gesperrt", domain_unblock: "Domain entsperrt",
+  haviki_block: "Haviki gesperrt", haviki_unblock: "Haviki entsperrt" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
@@ -1709,6 +1754,8 @@ async function idShowUser(userId) {
         <span class="badge status-${s.blocked ? "rejected" : "approved"}">${s.blocked ? "Gesperrt" : s.deleted ? "Gelöscht" : "Aktiv"}</span></div>
       ${b ? `<div class="id-block"><p><b>Grund:</b> ${escapeHTML(b.reason)}</p><p class="muted">Gesperrt ${escapeHTML(idUntilText(b))} · seit ${fmtDate(b.created_at)}${b.created_by ? ` von ${escapeHTML(b.created_by)}` : ""}</p></div>` : ""}
       ${restText ? `<p class="id-rest">${escapeHTML(restText)}</p>` : ""}
+      <div class="id-haviki"><span><b>Haviki</b> · ${s.haviki ? `gesperrt ${escapeHTML(idUntilText(s.haviki))}: ${escapeHTML(s.haviki.reason)}` : "nutzbar"}</span>
+        ${s.deleted ? "" : `<button class="secondary small" data-id-act="${s.haviki ? "haviki-unblock" : "haviki-block"}">${s.haviki ? "Haviki entsperren" : "Haviki sperren"}</button>`}</div>
       ${s.protected ? `<p class="muted">Super-Admin: kann nicht gesperrt werden.</p>` : s.self ? `<p class="muted">Das ist dein eigenes Konto.</p>` : s.deleted ? "" : `<div class="detail-actions">
         ${s.blocked ? `<button class="secondary small" data-id-act="edit">Sperre ändern</button><button class="confirm small" data-id-act="unblock">Entsperren</button>` : `<button class="danger small" data-id-act="block">HAVIKO ID sperren</button>`}</div>`}
       ${s.history?.length ? `<details class="id-hist"><summary>Verlauf (${s.history.length})</summary>${s.history.map((h) => `<p><small>${fmtDate(h.created_at)}: ${escapeHTML(h.reason)} · ${escapeHTML(idUntilText(h))}${h.lifted_at ? ` · aufgehoben ${fmtDate(h.lifted_at)}${h.lift_note ? ` (${escapeHTML(h.lift_note)})` : ""}` : ""}</small></p>`).join("")}</details>` : ""}
@@ -1734,9 +1781,13 @@ async function idLoadList() {
 function idOpen(kind, s) {
   idState.pending = { kind, user: s };
   const name = s.display_name || s.email || "Diese Person";
-  const unblock = kind === "unblock";
-  $("id-dialog-title").textContent = unblock ? "HAVIKO ID entsperren" : kind === "edit" ? "Sperre ändern" : "HAVIKO ID sperren";
-  $("id-dialog-text").textContent = unblock
+  const unblock = kind === "unblock" || kind === "haviki-unblock";
+  const haviki = kind.startsWith("haviki");
+  $("id-dialog-title").textContent = haviki ? (unblock ? "Haviki entsperren" : "Haviki sperren") : unblock ? "HAVIKO ID entsperren" : kind === "edit" ? "Sperre ändern" : "HAVIKO ID sperren";
+  $("id-dialog-text").textContent = haviki
+    ? (unblock ? `${name} kann Haviki danach wieder nutzen und bekommt eine E-Mail dazu.`
+      : `${name} kann Haviki danach nicht mehr nutzen, alle anderen HAVIKO-Apps bleiben nutzbar. Die Person bekommt eine E-Mail mit Grund und Dauer.`)
+    : unblock
     ? `${name} kann sich danach wieder in allen HAVIKO-Apps anmelden und bekommt eine E-Mail dazu.`
     : `${name} kann sich danach in keiner HAVIKO-App anmelden. Alle Anmeldungen werden beendet und Push-Geräte entfernt. Die Person bekommt eine E-Mail mit Grund, Dauer und dem Weg für Rückfragen.${s.restaurants?.length ? " Ihre Restaurants laufen weiter." : ""}`;
   $("id-dialog-dur-field").classList.toggle("hidden", unblock);
@@ -1762,7 +1813,8 @@ $("id-dialog-confirm")?.addEventListener("click", async () => {
   const fail = (t) => { $("id-dialog-error").textContent = t; $("id-dialog-error").classList.remove("hidden"); };
   const text = $("id-dialog-reason").value.trim();
   let until = null;
-  if (p.kind !== "unblock") {
+  const unblock = p.kind === "unblock" || p.kind === "haviki-unblock";
+  if (!unblock) {
     if (text.length < 5) return fail(ID_ERROR.reason_required);
     const d = $("id-dialog-dur").value;
     if (d === "date") {
@@ -1773,7 +1825,9 @@ $("id-dialog-confirm")?.addEventListener("click", async () => {
   const btn = $("id-dialog-confirm");
   btn.disabled = true;
   try {
-    await invokeFunction("admin-haviko-id", p.kind === "unblock"
+    if (p.kind === "haviki-block") await rpc("admin_haviki_block", { p_user_id: p.user.user_id, p_reason: text, p_until: until });
+    else if (p.kind === "haviki-unblock") await rpc("admin_haviki_unblock", { p_user_id: p.user.user_id, p_note: text || null });
+    else await invokeFunction("admin-haviko-id", unblock
       ? { action: "unblock", user_id: p.user.user_id, note: text || null }
       : { action: "block", user_id: p.user.user_id, reason: text, until });
     $("id-dialog").close();
@@ -2140,7 +2194,7 @@ const SEC_KIND = { text: "Text", image: "Bild" };
 const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
   haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center",
   haviko_short: "HAVIKO Short", haviko_links: "HAVIKO Links", haviko_events: "HAVIKO Events", image_review: "Bildprüfung",
-  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon", haviko_id: "HAVIKO ID" };
+  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon", haviko_id: "HAVIKO ID", domain_block: "Domain-Sperrliste", haviki: "Haviki" };
 const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload", forms: "Formular", business: "Restaurant-Inhalt" };
 const SEC_CATEGORY = {
   sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",
@@ -2264,6 +2318,26 @@ async function loadSecurityAlerts() {
   catch { secSetAlerts([]); }
 }
 
+/* ---------- Kunden-E-Mails (admin_customer_notices, Empfänger maskiert) ---------- */
+const MAIL_KIND = { restaurant_suspended: "Restaurant gesperrt", restaurant_unsuspended: "Restaurant-Sperre aufgehoben", restaurant_activated: "Restaurant freigeschaltet",
+  restaurant_deactivated: "Freischaltung aufgehoben", appeal_upheld: "Widerspruch abgelehnt", appeal_overturned: "Widerspruch angenommen",
+  registration_approved: "Registrierung angenommen", registration_rejected: "Registrierung abgelehnt", feature_locked: "Funktion gesperrt", feature_unlocked: "Funktion freigegeben",
+  credentials_changed: "Anmeldedaten geändert", review_removed: "Bewertung entfernt", image_rejected: "Bild abgelehnt", avatar_rejected: "Profilbild abgelehnt",
+  site_disabled: "Website gesperrt", site_enabled: "Website entsperrt", domain_removed: "Domain entfernt", content_blocked: "Inhalt gesperrt", content_unblocked: "Inhalt freigegeben",
+  access_granted: "Zugang freigeschaltet", access_revoked: "Zugang beendet", id_blocked: "HAVIKO ID gesperrt", id_unblocked: "HAVIKO ID entsperrt",
+  haviki_blocked: "Haviki gesperrt", haviki_unblocked: "Haviki entsperrt" };
+const MAIL_STATUS = { sent: ["Versendet", "approved"], partial: ["Teilweise", "pending"], failed: ["Fehlgeschlagen", "rejected"], pending: ["Wartet", "pending"], sending: ["Wird gesendet", "pending"], skipped: ["Ohne Empfänger", "rejected"] };
+function renderSecMails(rows) {
+  $("sec-content").innerHTML = rows.length ? `<p class="muted">Die letzten ${secNum(rows.length)} E-Mails an Kundinnen und Kunden nach Admin-Aktionen. Empfänger sind gekürzt.</p>
+    <div class="web-table"><div class="web-row web-head mail-row"><span>Zeit</span><span>Typ</span><span>Empfänger</span><span>Bezug</span><span>Status</span></div>` + rows.map((r) => {
+      const [label, tone] = MAIL_STATUS[r.status] || [r.status, "pending"];
+      const to = (r.recipients_masked || []).join(", ") || (r.recipients ? `${r.recipients} Empfänger` : "–");
+      return `<div class="web-row mail-row"><span>${fmtDate(r.created_at)}</span><span>${escapeHTML(MAIL_KIND[r.kind] || r.kind)}</span>
+        <span><small>${escapeHTML(to)}</small></span><span><small>${escapeHTML(r.target || "")}</small></span>
+        <span><span class="badge status-${tone}">${escapeHTML(label)}</span>${r.error === "no_recipient" ? `<br><small class="muted">Keine E-Mail-Adresse hinterlegt</small>` : ""}</span></div>`;
+    }).join("") + `</div>` : `<p class="muted">Noch keine Kunden-E-Mails verschickt.</p>`;
+}
+
 /* ---------- Laden und Umschalten ---------- */
 function secToolbar() {
   const v = sec.view;
@@ -2320,6 +2394,10 @@ async function loadSecurity({ quiet = false } = {}) {
       const data = await rpc("admin_security_settings");
       if (token !== sec.token) return;
       renderSecSettings(data);
+    } else if (v === "mails") {
+      const data = await rpc("admin_customer_notices", { p_limit: 200 });
+      if (token !== sec.token) return;
+      renderSecMails(data || []);
     } else if (v === "health") {
       const data = await rpc("admin_system_health", { p_recent: 12 });
       if (token !== sec.token) return;
