@@ -1588,7 +1588,12 @@ const AUDIT_LABEL = { site_disable: "Website gesperrt", site_enable: "Website en
   haviko_flag_set: "Plattform-Flag geändert", haviko_flag_override: "Flag-Einzelregel geändert", haviko_user_lookup: "Konto gesucht",
   rate_limit_release: "Sperre freigegeben", security_settings_update: "Sicherheits-Schwellen geändert",
   haviko_web_block: "Gemeldeten Inhalt gesperrt", haviko_web_unblock: "Gemeldeten Inhalt freigegeben",
-  image_review_approve: "Bild freigegeben", image_review_reject: "Bild abgelehnt" };
+  image_review_approve: "Bild freigegeben", image_review_reject: "Bild abgelehnt", catalog_branding_set: "Icon oder Vorschaubild geändert",
+  restaurant_suspend: "Restaurant gesperrt", restaurant_unsuspend: "Restaurant-Sperre aufgehoben", restaurant_activate: "Restaurant freigeschaltet",
+  restaurant_deactivate: "Freischaltung aufgehoben", appeal_upheld: "Widerspruch abgelehnt", appeal_overturned: "Widerspruch angenommen",
+  restaurant_review_status: "Registrierung entschieden", feature_lock: "Funktion gesperrt", feature_unlock: "Funktion freigegeben",
+  owner_credential_update: "Anmeldedaten geändert", review_delete: "Bewertung entfernt", customer_notice_failed: "Kunden-E-Mail fehlgeschlagen",
+  haviko_form_block: "Formular gesperrt", haviko_form_unblock: "Formular freigegeben" };
 function renderWebAudit(rows) {
   $("web-content").innerHTML = rows.length ? `<div class="web-table"><div class="web-row web-head audit"><span>Zeit</span><span>Admin</span><span>Aktion</span><span>Ziel</span><span>Details</span></div>` + rows.map((a) => `
     <div class="web-row audit"><span>${fmtDate(a.created_at)}</span><span>${escapeHTML(a.admin_email || "–")}</span><span>${escapeHTML(AUDIT_LABEL[a.action] || a.action)}</span><span>${escapeHTML(a.target_type)}<br><small class="muted">${escapeHTML(a.target_id || "")}</small></span><span><small>${escapeHTML(Object.entries(a.details || {}).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "))}</small></span></div>`).join("") + `</div>` : `<p class="muted">Noch keine Einträge.</p>`;
@@ -1640,11 +1645,176 @@ async function loadPlatform() {
     if (v === "packages") renderPfPackages();
     if (v === "access") renderPfAccess();
     if (v === "flags") await renderPfFlags();
+    if (v === "branding") await renderPfBranding();
   } catch (error) {
     $("pf-error").textContent = missingFn(error) ? PF_MIGRATION : error.message;
     $("pf-error").classList.remove("hidden");
   }
 }
+
+/* ---------- Icons und Bilder (Kategorie-Icons, App-Icons, App-Vorschaubilder) ---------- */
+// Überschreibungen aus admin_catalog_branding_list; Ändern über die Edge Function admin-catalog-branding
+// (prüft und speichert Bilder, schreibt branding.json für Studio, HAVIKO Apps und die Studio-App).
+const BR_CATEGORIES = [["web", "Web und Verkauf", "web"], ["office", "Büro und Organisation", "office"], ["learn", "Lernen", "education"],
+  ["creative", "Kreativ", "creative"], ["tools", "Werkzeuge", "essentials"], ["ai", "Künstliche Intelligenz", "ai"]];
+const BR_THUMB_BASE = "https://studio.haviko.de/img/thumbs/";
+const BR_URL_RE = /^https:\/\/dlapwemckfhxklytbqkk\.supabase\.co\/storage\/v1\/object\/public\/haviko-branding\/(category|app)\/[a-z0-9-]+\/(icon|thumb)-[0-9a-f-]{36}\.(png|jpg|webp)$/;
+const br = { view: "app", rows: [], item: null, tab: "icon", pick: null, upload: null };
+const brIcons = () => window.HAVIKO_CATALOG_ICONS || {};
+const brSvg = (name, size = 28) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${brIcons()[name] || brIcons().studio || ""}</svg>`;
+const brSafe = (u) => (typeof u === "string" && BR_URL_RE.test(u) ? u : "");
+const BR_ERR = {
+  format: "Das Bild konnte nicht gelesen werden. Bitte PNG, JPEG oder WebP verwenden.", too_large: "Das Bild ist größer als 1 MB.",
+  icon_shape: "Das Icon muss quadratisch und mindestens 64 Pixel groß sein.", thumb_shape: "Das Vorschaubild muss im Format 16:9 und mindestens 480 Pixel breit sein.",
+  invalid_icon: "Dieses Icon gibt es nicht.", invalid_url: "Das hat nicht geklappt. Bitte erneut versuchen.", storage: "Das Bild konnte gerade nicht gespeichert werden. Bitte gleich noch einmal versuchen."
+};
+
+function brItems() {
+  const over = new Map(br.rows.map((r) => [`${r.kind}:${r.key}`, r]));
+  if (br.view === "category") return BR_CATEGORIES.map(([key, name, icon]) => ({ kind: "category", key, name, icon, over: over.get(`category:${key}`) || null }));
+  return pf.products.filter((p) => p.category !== "gastro").map((p) => ({ kind: "app", key: p.key, name: p.name, icon: p.icon || "studio", status: p.status, over: over.get(`app:${p.key}`) || null }));
+}
+
+function brIconHTML(item, size = 28) {
+  const url = brSafe(item.over?.icon_url);
+  if (url) return `<img src="${escapeAttr(url)}" alt="" width="${size}" height="${size}" decoding="async">`;
+  return brSvg(item.over?.icon_name || item.icon, size * 0.62);
+}
+
+function brThumbHTML(item) {
+  const url = brSafe(item.over?.thumb_url) || `${BR_THUMB_BASE}${encodeURIComponent(item.key)}.webp`;
+  return `<img src="${escapeAttr(url)}" alt="" loading="lazy" decoding="async" data-br-thumb>`;
+}
+function brBindThumbs(root) {
+  root.querySelectorAll("img[data-br-thumb]").forEach((img) => img.addEventListener("error", () => {
+    img.replaceWith(Object.assign(document.createElement("span"), { className: "br-thumb-none", textContent: "Standard-Vorschaubild" }));
+  }, { once: true }));
+}
+
+async function renderPfBranding() {
+  br.rows = await rpc("admin_catalog_branding_list") || [];
+  const items = brItems();
+  const changed = items.filter((i) => i.over).length;
+  $("pf-content").innerHTML = `
+    <div class="br-head">
+      <div class="segmented" id="br-seg" role="group" aria-label="Art">
+        <button class="seg-btn${br.view === "app" ? " active" : ""}" data-br="app">Apps</button>
+        <button class="seg-btn${br.view === "category" ? " active" : ""}" data-br="category">Kategorien</button>
+      </div>
+      <p class="muted">${changed ? `${secNum(changed)} ${changed === 1 ? "Eintrag weicht" : "Einträge weichen"} vom Standard ab.` : "Alle Icons und Bilder sind im Standard."} Änderungen erscheinen in Studio, auf den App-Seiten und in der Studio-App nach wenigen Minuten.</p>
+    </div>
+    <div class="br-list">${items.map((it, i) => `
+      <article class="br-card${it.over ? " is-custom" : ""}">
+        <div class="br-card-top">
+          <span class="br-ic">${brIconHTML(it, 44)}</span>
+          <span class="br-name"><b>${escapeHTML(it.name)}</b><small class="muted">${escapeHTML(it.key)}${it.over ? ` · geändert ${escapeHTML(fmtDate(it.over.updated_at))}` : ""}</small></span>
+        </div>
+        ${it.kind === "app" ? `<div class="br-thumb">${brThumbHTML(it)}</div>` : ""}
+        <div class="appeal-actions">
+          <button class="secondary small" data-br-edit="${i}" data-br-tab="icon">Icon ändern</button>
+          ${it.kind === "app" ? `<button class="secondary small" data-br-edit="${i}" data-br-tab="thumb">Vorschaubild ändern</button>` : ""}
+        </div>
+      </article>`).join("")}</div>`;
+  brBindThumbs($("pf-content"));
+  $("pf-content").querySelectorAll("#br-seg .seg-btn").forEach((b) => b.addEventListener("click", () => { br.view = b.dataset.br; renderPfBranding().catch(brListError); }));
+  $("pf-content").querySelectorAll("[data-br-edit]").forEach((b) => b.addEventListener("click", () => brOpen(items[Number(b.dataset.brEdit)], b.dataset.brTab)));
+}
+function brListError(error) { $("pf-error").textContent = modErrorText(error); $("pf-error").classList.remove("hidden"); }
+
+function brOpen(item, tab) {
+  br.item = item; br.tab = tab; br.pick = null; br.upload = null;
+  $("br-dialog-title").textContent = `${item.name}: ${tab === "thumb" ? "Vorschaubild" : "Icon"} ändern`;
+  $("br-tabs").classList.toggle("hidden", item.kind !== "app");
+  brRenderDialog();
+  $("br-dialog").showModal();
+}
+
+function brRenderDialog() {
+  const it = br.item, thumb = br.tab === "thumb";
+  document.querySelectorAll("#br-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.brTab === br.tab));
+  $("br-dialog").classList.toggle("is-thumb", thumb);
+  $("br-icon-pane").classList.toggle("hidden", thumb);
+  $("br-file-hint").textContent = thumb ? "PNG, JPEG oder WebP, höchstens 1 MB. Wird auf 16:9 zugeschnitten." : "PNG, JPEG oder WebP, höchstens 1 MB. Wird quadratisch zugeschnitten.";
+  $("br-file").value = "";
+  $("br-error").classList.add("hidden");
+  $("br-before").innerHTML = thumb ? brThumbHTML(it) : `<span class="br-ic big">${brIconHTML(it, 72)}</span>`;
+  brBindThumbs($("br-before"));
+  if (br.upload) $("br-after").innerHTML = `<img src="${br.upload}" alt="">`;
+  else if (!thumb && br.pick) $("br-after").innerHTML = `<span class="br-ic big">${brSvg(br.pick, 44)}</span>`;
+  else $("br-after").innerHTML = `<span class="br-thumb-none">${thumb ? "Bild hochladen" : "Icon wählen oder Bild hochladen"}</span>`;
+  if (!thumb) {
+    const current = it.over?.icon_url ? null : it.over?.icon_name || it.icon;
+    $("br-grid").innerHTML = (window.HAVIKO_CATALOG_PICK || []).map((n) => `<button type="button" class="br-opt${n === (br.pick || current) ? " sel" : ""}" role="option" aria-selected="${n === br.pick}" data-br-pick="${escapeAttr(n)}" title="${escapeAttr(n)}">${brSvg(n, 22)}</button>`).join("");
+    $("br-grid").querySelectorAll("[data-br-pick]").forEach((b) => b.addEventListener("click", () => { br.pick = b.dataset.brPick; br.upload = null; brRenderDialog(); }));
+  }
+  const hasOverride = thumb ? !!it.over?.thumb_url : !!(it.over?.icon_name || it.over?.icon_url);
+  $("br-reset").classList.toggle("hidden", !hasOverride);
+  $("br-save").disabled = !(br.upload || (!thumb && br.pick));
+}
+
+// Zuschneiden im Browser: Icon quadratisch (512 px), Vorschaubild 16:9 (bis 1600 x 900), als WebP bzw. PNG
+async function brCrop(file, thumb) {
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error(BR_ERR.format);
+  if (file.size > 1024 * 1024) throw new Error(BR_ERR.too_large);
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error(BR_ERR.format); });
+  const ratio = thumb ? 16 / 9 : 1;
+  let sw = bitmap.width, sh = Math.round(sw / ratio);
+  if (sh > bitmap.height) { sh = bitmap.height; sw = Math.round(sh * ratio); }
+  const outW = thumb ? Math.min(1600, sw) : Math.min(512, sw), outH = Math.round(outW / ratio);
+  if (thumb ? outW < 480 : outW < 64) throw new Error(thumb ? BR_ERR.thumb_shape : BR_ERR.icon_shape);
+  const canvas = Object.assign(document.createElement("canvas"), { width: outW, height: outH });
+  canvas.getContext("2d").drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, 0, 0, outW, outH);
+  for (const q of [0.9, 0.8, 0.7, 0.6]) {
+    const url = canvas.toDataURL("image/webp", q);
+    const out = url.startsWith("data:image/webp") ? url : canvas.toDataURL(thumb ? "image/jpeg" : "image/png", q);
+    if (out.length * 0.75 <= 1024 * 1024) return out;
+  }
+  throw new Error(BR_ERR.too_large);
+}
+
+async function brSend(body) {
+  try { return await invokeFunction("admin-catalog-branding", body); }
+  catch (error) { throw new Error(BR_ERR[error.message] || modErrorText(error)); }
+}
+
+async function brAfterSave(text) {
+  $("br-dialog").close();
+  sec.audit = null;
+  await renderPfBranding().catch(brListError);
+  const note = document.createElement("p");
+  note.className = "sec-flash"; note.setAttribute("role", "status"); note.textContent = text;
+  $("pf-content").prepend(note);
+  setTimeout(() => note.remove(), 5000);
+}
+
+document.querySelectorAll("#br-tabs .seg-btn").forEach((b) => b.addEventListener("click", () => { br.tab = b.dataset.brTab; br.pick = null; br.upload = null; brRenderDialog(); }));
+$("br-cancel").addEventListener("click", () => $("br-dialog").close());
+$("br-file").addEventListener("change", async () => {
+  const file = $("br-file").files?.[0];
+  if (!file) return;
+  $("br-error").classList.add("hidden");
+  try { br.upload = await brCrop(file, br.tab === "thumb"); br.pick = null; brRenderDialog(); }
+  catch (error) { $("br-error").textContent = error.message; $("br-error").classList.remove("hidden"); }
+});
+$("br-save").addEventListener("click", async () => {
+  const it = br.item, button = $("br-save");
+  button.disabled = true;
+  try {
+    if (br.upload) await brSend({ action: "upload", kind: it.kind, key: it.key, target: br.tab, image: br.upload });
+    else await brSend({ action: "set_icon", kind: it.kind, key: it.key, icon: br.pick });
+    await brAfterSave("Gespeichert. Die Änderung steht im Audit-Log.");
+  } catch (error) {
+    $("br-error").textContent = error.message; $("br-error").classList.remove("hidden"); button.disabled = false;
+  }
+});
+$("br-reset").addEventListener("click", async () => {
+  const it = br.item;
+  if (!confirm(`${br.tab === "thumb" ? "Vorschaubild" : "Icon"} von ${it.name} auf den Standard zurücksetzen?`)) return;
+  try {
+    await brSend({ action: "reset", kind: it.kind, key: it.key, target: br.tab });
+    await brAfterSave("Auf Standard zurückgesetzt. Die Änderung steht im Audit-Log.");
+  } catch (error) { $("br-error").textContent = error.message; $("br-error").classList.remove("hidden"); }
+});
 
 function pfPackagesOf(key) {
   return pf.links.filter((l) => l.product_key === key).map((l) => pf.packages.find((p) => p.key === l.package_key)?.name || l.package_key);
@@ -1838,7 +2008,8 @@ const SEC_KEY_KIND = { email: "E-Mail", ip: "IP-Adresse", account: "Konto", code
 const SEC_KIND = { text: "Text", image: "Bild" };
 const SEC_TARGET = { rate_limit: "Ratenbegrenzung", site: "Website", domain: "Domain", plan_feature: "Tarif-Funktion", haviko_product: "Produkt",
   haviko_entitlement: "Zugang", haviko_flag: "Flag", auth_user: "Konto", security_settings: "Security Center",
-  haviko_short: "HAVIKO Short", haviko_links: "HAVIKO Links", haviko_events: "HAVIKO Events", image_review: "Bildprüfung" };
+  haviko_short: "HAVIKO Short", haviko_links: "HAVIKO Links", haviko_events: "HAVIKO Events", image_review: "Bildprüfung",
+  catalog_app: "App-Icon", catalog_category: "Kategorie-Icon" };
 const SEC_SOURCE = { files: "Datei", attach: "Bild-Upload", forms: "Formular", business: "Restaurant-Inhalt" };
 const SEC_CATEGORY = {
   sexual: "Sexuelle Inhalte", "sexual/minors": "Sexuelle Inhalte mit Minderjährigen", harassment: "Belästigung",

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#094038">
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
   <title>Haviko Admin</title>
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
   <script src="./access.js?v=1"></script>
   <link rel="stylesheet" href="/haviko-app.css?v=1">
 </head>
@@ -164,6 +164,7 @@
             <button class="seg-btn" data-pf="packages">Pakete</button>
             <button class="seg-btn" data-pf="access">Zugänge</button>
             <button class="seg-btn" data-pf="flags">Feature Flags</button>
+            <button class="seg-btn" data-pf="branding">Icons und Bilder</button>
           </div>
           <input id="pf-search" type="search" placeholder="Produkt suchen …">
           <select id="pf-status">
@@ -236,6 +237,33 @@
       </div>
     </main>
 
+    <dialog id="br-dialog" class="mfa-dialog br-dialog" aria-labelledby="br-dialog-title">
+      <h2 id="br-dialog-title">Icon ändern</h2>
+      <div class="segmented br-tabs hidden" id="br-tabs" role="group" aria-label="Bereich">
+        <button type="button" class="seg-btn active" data-br-tab="icon">Icon</button>
+        <button type="button" class="seg-btn" data-br-tab="thumb">Vorschaubild</button>
+      </div>
+      <div class="br-compare">
+        <figure><figcaption>Aktuell</figcaption><div id="br-before" class="br-prev"></div></figure>
+        <span class="br-arrow" aria-hidden="true"></span>
+        <figure><figcaption>Neu</figcaption><div id="br-after" class="br-prev"></div></figure>
+      </div>
+      <div id="br-icon-pane">
+        <p class="br-label">Aus dem Icon-Satz wählen</p>
+        <div id="br-grid" class="br-grid" role="listbox" aria-label="Icons"></div>
+      </div>
+      <div class="br-upload">
+        <label class="secondary small br-file"><input type="file" id="br-file" accept="image/png,image/jpeg,image/webp" hidden><span id="br-file-label">Bild hochladen</span></label>
+        <small class="muted" id="br-file-hint">PNG, JPEG oder WebP, höchstens 1 MB. Wird quadratisch zugeschnitten.</small>
+      </div>
+      <p class="form-error hidden" id="br-error" role="alert"></p>
+      <div class="mfa-actions br-actions">
+        <button type="button" class="danger small hidden" id="br-reset">Auf Standard zurücksetzen</button>
+        <span class="br-spacer"></span>
+        <button type="button" class="secondary" id="br-cancel">Abbrechen</button>
+        <button type="button" class="primary" id="br-save" disabled>Speichern</button>
+      </div>
+    </dialog>
     <dialog id="mod-dialog" class="mfa-dialog sec-dialog" aria-labelledby="mod-dialog-title">
       <h2 id="mod-dialog-title">Entscheidung</h2>
       <p id="mod-dialog-text" class="sec-dialog-text"></p>
@@ -253,6 +281,7 @@
     </dialog>
   </div>
 
-  <script src="./app.js?v=9"></script>
+  <script src="./catalog-icons.js?v=1"></script>
+  <script src="./app.js?v=10"></script>
 </body>
 </html>
