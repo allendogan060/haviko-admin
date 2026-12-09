@@ -321,6 +321,8 @@ button.confirm { background: var(--action-soft); color: var(--action); }
 .sec-note{font-size:13px;margin:0 0 12px;line-height:1.5}
 .sec-empty-card{display:flex;align-items:center;gap:10px;color:var(--action)}
 .sec-empty-card p{margin:0;color:var(--muted)}
+.sec-empty-card.has-illu{flex-direction:column;justify-content:center;text-align:center;gap:8px}
+.sec-empty-card .hv-illu{display:block;max-width:100%;height:auto}
 .sec-release{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .sec-m{display:none}
 .sec-dialog-text{font-size:13.5px;color:var(--muted);line-height:1.5;margin:0 0 14px}

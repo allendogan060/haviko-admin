@@ -4,6 +4,24 @@ const SESSION_KEY = "haviko-admin-session";
 
 const $ = (id) => document.getElementById(id);
 
+// Illustrationen für Leerzustände (haviko.-Satz), per dynamischem Import von der eigenen Adresse (CSP script-src 'self').
+// Jede .sec-empty-card bekommt ihr Motiv (Standard "success", data-illu überschreibt) statt des kleinen Häkchens.
+let illustrate = null;
+function decorateEmptyStates() {
+  if (!illustrate) return;
+  document.querySelectorAll(".sec-empty-card:not([data-illu-done])").forEach((el) => {
+    el.dataset.illuDone = "1";
+    el.querySelector(":scope > svg:not(.hv-illu)")?.remove();
+    el.classList.add("has-illu");
+    el.insertAdjacentHTML("afterbegin", illustrate(el.dataset.illu || "success", { size: 120 }));
+  });
+}
+import("./illustrations.js?v=1").then((m) => {
+  illustrate = m.illustration;
+  decorateEmptyStates();
+  new MutationObserver(decorateEmptyStates).observe(document.documentElement, { childList: true, subtree: true });
+}).catch(() => {});
+
 const app = {
   session: null,
   restaurants: [],
@@ -227,7 +245,7 @@ function renderList() {
           ${restaurantStatusBadges(r)}
         </div>
       </div>`).join("")
-    : `<p class="muted">Keine Restaurants gefunden.</p>`;
+    : `<div class="sec-card sec-empty-card" data-illu="no-results"><p>Keine Restaurants gefunden.</p></div>`;
 
   $("restaurant-list").querySelectorAll(".restaurant-row").forEach((row) => {
     row.addEventListener("click", () => openDetail(row.dataset.id));
@@ -1731,7 +1749,7 @@ async function renderPfIds() {
     $("id-user").innerHTML = `<p class="muted">Sucht …</p>`;
     try {
       const users = await rpc("admin_haviko_find_user", { p_query: $("id-query").value.trim() });
-      if (!users?.length) { $("id-user").innerHTML = `<p class="muted">Kein Konto gefunden.</p>`; return; }
+      if (!users?.length) { $("id-user").innerHTML = `<div class="sec-card sec-empty-card" data-illu="no-results"><p>Kein Konto gefunden.</p></div>`; return; }
       await idShowUser(users[0].user_id);
     } catch (err) {
       $("id-user").innerHTML = `<p class="form-error">${escapeHTML(/invalid_query/.test(err.message) ? "Bitte die vollständige E-Mail-Adresse, haviko. ID oder Konto-ID eingeben." : idErrorText(err))}</p>`;
@@ -2053,7 +2071,7 @@ function renderPfAccess() {
         if (missingFn(err) && /^[0-9a-f-]{36}$/i.test(q)) users = [{ user_id: q, email: null, haviko_id: null, display_name: null }];
         else throw err;
       }
-      if (!users?.length) { $("pf-user").innerHTML = `<p class="muted">Kein Konto gefunden.</p>`; return; }
+      if (!users?.length) { $("pf-user").innerHTML = `<div class="sec-card sec-empty-card" data-illu="no-results"><p>Kein Konto gefunden.</p></div>`; return; }
       pf.user = users[0];
       renderPfUser(accountProducts);
     } catch (err) { $("pf-user").innerHTML = `<p class="form-error">${escapeHTML(missingFn(err) ? PF_MIGRATION + " Bis dahin geht nur die Konto-ID." : err.message)}</p>`; }
